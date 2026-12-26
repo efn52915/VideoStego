@@ -5,6 +5,8 @@ on:
       - codex/source-unpack
     paths:
       - .github/workflows/android-ci.yml
+      - _source_unpacked/app/src/**
+      - _source_unpacked/app/build.gradle.kts
 permissions:
   contents: read
 jobs:
