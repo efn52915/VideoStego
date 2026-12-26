@@ -9,7 +9,7 @@ import java.io.RandomAccessFile
 
 class ArchiveTurboPolicyTest {
     @Test fun zipUsesStoreForPrecompressedFilesExceptExplicitMaximumCompression() {
-        val dir = createTempDir(prefix = "turbo-policy-")
+        val dir = createTestTempDir("turbo-policy-")
         try {
             val video = File(dir, "movie.mp4")
             RandomAccessFile(video, "rw").use { it.setLength(300L * 1024L * 1024L) }
@@ -30,7 +30,7 @@ class ArchiveTurboPolicyTest {
     }
 
     @Test fun bufferSelectionScalesWithMediaAndHonorsHeapLimit() {
-        val dir = createTempDir(prefix = "turbo-buffer-")
+        val dir = createTestTempDir("turbo-buffer-")
         try {
             val video = File(dir, "movie.mkv")
             RandomAccessFile(video, "rw").use { it.setLength(300L * 1024L * 1024L) }
