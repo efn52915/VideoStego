@@ -32,6 +32,15 @@ jobs:
         run: |
           chmod +x ./gradlew
           ./gradlew --no-daemon --stacktrace :app:assembleDebug :app:testDebugUnitTest
+      - name: Upload JVM test reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: VideoStego-jvm-test-reports
+          path: |
+            _source_unpacked/app/build/test-results/testDebugUnitTest/**
+            _source_unpacked/app/build/reports/tests/testDebugUnitTest/**
+          if-no-files-found: warn
       - name: Upload debug APK
         if: success()
         uses: actions/upload-artifact@v4
