@@ -1,0 +1,43 @@
+name: Unpack source archive for inspection
+on:
+  push:
+    branches:
+      - codex/source-unpack
+    paths:
+      - .github/workflows/unpack-source.yml
+permissions:
+  contents: write
+jobs:
+  unpack:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Extract project archive
+        run: |
+          python3 - <<'PY'
+          import zipfile
+          from pathlib import Path
+          archive = Path("归档优化整合源码-1.zip")
+          if not archive.is_file():
+              raise SystemExit("Source archive not found at repository root")
+          out = Path("_source_unpacked")
+          out.mkdir(exist_ok=True)
+          with zipfile.ZipFile(archive) as z:
+              bad = z.testzip()
+              if bad:
+                  raise SystemExit(f"Corrupt ZIP member: {bad}")
+              for info in z.infolist():
+                  target = (out / info.filename).resolve()
+                  if out.resolve() not in target.parents and target != out.resolve():
+                      raise SystemExit(f"Unsafe ZIP path: {info.filename}")
+              z.extractall(out)
+          print(f"Extracted {len(zipfile.ZipFile(archive).infolist())} archive entries")
+          PY
+      - name: Commit extracted source on work branch
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add _source_unpacked
+          git commit -m "Extract source archive for inspection" || echo "No extracted changes"
+          git push
