@@ -32,9 +32,10 @@ internal object Zip4jConfiguredEntryStream {
         password: CharArray?,
         bufferSize: Int
     ): java.io.InputStream {
-        // Let Zip4j initialize and authenticate encrypted entries through its
-        // supported ZipFile API. Keep the larger-buffer stream for plaintext entries.
-        if (header.isEncrypted) return reader.getInputStream(header)
+        // Use the same explicitly configured ZipInputStream for encrypted and
+        // plaintext entries. ZipFile.getInputStream() hides a default 4 KiB config;
+        // it also bypasses the caller's tuned buffer. The low-level path below uses
+        // Zip4j's own split-volume routing, AES/ZipCrypto handlers and EOF checks.
         val model = zipModelField.get(reader) as? ZipModel
             ?: throw IOException("ZIP 索引尚未初始化，无法打开条目流")
         val splitInput = UnzipUtil.createSplitInputStream(model)
