@@ -16,6 +16,7 @@ import java.util.zip.ZipFile
 import javax.crypto.Cipher
 import javax.crypto.spec.GCMParameterSpec
 
+// Covers ZIP-carrier round trips, including the original carrier entries.
 class ZipCarrierExtractEngineTest {
     @Test fun extractsLegacyGcmPayloadFromZipCarrier() {
         val root = createTestTempDir("zip_extract_test_")
