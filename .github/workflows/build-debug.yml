@@ -24,7 +24,7 @@ jobs:
         run: |
           if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
             echo "should_build=true" >> "$GITHUB_OUTPUT"
-          elif git -c core.quotepath=false diff-tree --no-commit-id --diff-filter=AM --name-only -r HEAD | grep -qiE '\.zip"?$'; then
+          elif git -c core.quotepath=false diff-tree --no-commit-id --diff-filter=AM --name-only -r HEAD | grep -qiE '\\.zip"?$'; then
             echo "should_build=true" >> "$GITHUB_OUTPUT"
           else
             echo "Only deleted/non-zip change detected. Skip APK build."
@@ -49,6 +49,17 @@ jobs:
             echo "No zip file found."
             exit 1
           fi
+
+      - name: Replace and verify Gradle 9.6.1 Wrapper JAR
+        run: |
+          test -f gradle/wrapper/gradle-wrapper.properties
+          grep -Fq 'gradle-9.6.1-bin.zip' gradle/wrapper/gradle-wrapper.properties
+          curl --fail --location --silent --show-error \
+            https://services.gradle.org/distributions/gradle-9.6.1-wrapper.jar \
+            --output /tmp/gradle-9.6.1-wrapper.jar
+          echo "497c8c2a7e5031f6aa847f88104aa80a93532ec32ee17bdb8d1d2f67a194a9c7  /tmp/gradle-9.6.1-wrapper.jar" | sha256sum --check
+          install -m 0644 /tmp/gradle-9.6.1-wrapper.jar gradle/wrapper/gradle-wrapper.jar
+          echo "Gradle 9.6.1 Wrapper JAR verified and installed."
 
       - uses: actions/setup-java@v4
         with:
