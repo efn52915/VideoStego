@@ -122,9 +122,9 @@ jobs:
           resources = root / "app/src/test/resources/com/example/videostego/archive/rar-fixtures"
           resources.mkdir(parents=True, exist_ok=True)
           fixtures = {
-              "rar4-basic.rar": "UmFyIRoHAM+QcwAADQAAAAAAAAAJl3QggCkABwAAAAcAAAACun0Zem4DYz0d\\nMAkAIAAAAEZJTEUxLlRYVGZpbGUxDQo8d3QggCkABwAAAAcAAAAC48NfeHED\\nYz0dMAkAIAAAAEZJTEUyLlRYVGZpbGUyDQrEPXsAQAcA\\n",
-              "rar5-basic.rar": "UmFyIRoHAQDz4YLrCwEFBwAGAQGAgIAATS800SUCAwuHAASHACC6fRl6gAAA\\nCUZJTEUxLlRYVAoDAgDwWYPlessBZmlsZTENCqOo3u8lAgMLhwAEhwAg48Nf\\neIAAAAlGSUxFMi5UWFQKAwIAd+2G5XrLAWZpbGUyDQodd1ZRAwUEAA==",
-              "rar4-parent-traversal.rar": "UmFyIRoHAM+QcwAADQAAAAAAAAAIi3QAgDcADAAAAAwAAAADGIIPiQAAIVoA\\nMBcApIEAAC4uXC4uXHRtcFxleGlzdGluZy1maWxlT3ZlcndyaXR0ZW4KxD17\\nAEAHAA=="
+              "rar4-basic.rar": "UmFyIRoHAM+QcwAADQAAAAAAAAAJl3QggCkABwAAAAcAAAACun0Zem4DYz0d\nMAkAIAAAAEZJTEUxLlRYVGZpbGUxDQo8d3QggCkABwAAAAcAAAAC48NfeHED\nYz0dMAkAIAAAAEZJTEUyLlRYVGZpbGUyDQrEPXsAQAcA\n",
+              "rar5-basic.rar": "UmFyIRoHAQDz4YLrCwEFBwAGAQGAgIAATS800SUCAwuHAASHACC6fRl6gAAA\nCUZJTEUxLlRYVAoDAgDwWYPlessBZmlsZTENCqOo3u8lAgMLhwAEhwAg48Nf\neIAAAAlGSUxFMi5UWFQKAwIAd+2G5XrLAWZpbGUyDQodd1ZRAwUEAA==",
+              "rar4-parent-traversal.rar": "UmFyIRoHAM+QcwAADQAAAAAAAAAIi3QAgDcADAAAAAwAAAADGIIPiQAAIVoA\nMBcApIEAAC4uXC4uXHRtcFxleGlzdGluZy1maWxlT3ZlcndyaXR0ZW4KxD17\nAEAHAA=="
           }
           for name, encoded in fixtures.items():
               (resources / name).write_bytes(base64.b64decode(encoded))
@@ -153,8 +153,8 @@ jobs:
                   val result = RarArchiveExtractor.extract(fixture("rar4-basic.rar"), destination, null)
                   assertEquals(2, result.entryCount)
                   assertEquals(14L, result.bytesWritten)
-                  assertArrayEquals("file1\\r\\n".toByteArray(), File(destination, "FILE1.TXT").readBytes())
-                  assertArrayEquals("file2\\r\\n".toByteArray(), File(destination, "FILE2.TXT").readBytes())
+                  assertArrayEquals("file1\r\n".toByteArray(), File(destination, "FILE1.TXT").readBytes())
+                  assertArrayEquals("file2\r\n".toByteArray(), File(destination, "FILE2.TXT").readBytes())
               }
 
               @Test
@@ -163,8 +163,8 @@ jobs:
                   val result = RarArchiveExtractor.extract(fixture("rar5-basic.rar"), destination, null)
                   assertEquals(2, result.entryCount)
                   assertEquals(14L, result.bytesWritten)
-                  assertArrayEquals("file1\\r\\n".toByteArray(), File(destination, "FILE1.TXT").readBytes())
-                  assertArrayEquals("file2\\r\\n".toByteArray(), File(destination, "FILE2.TXT").readBytes())
+                  assertArrayEquals("file1\r\n".toByteArray(), File(destination, "FILE1.TXT").readBytes())
+                  assertArrayEquals("file2\r\n".toByteArray(), File(destination, "FILE2.TXT").readBytes())
               }
 
               @Test
@@ -186,7 +186,7 @@ jobs:
                       RarArchiveExtractor.extract(fixture("rar5-basic.rar"), destination, password, isCancelled = { true })
                   }.exceptionOrNull()
                   assertTrue(failure is InterruptedException)
-                  assertTrue(password.all { it == '\\u0000' })
+                  assertTrue(password.all { it == '\u0000' })
                   assertFalse(destination.exists())
                   assertTrue(temporary.root.listFiles().orEmpty().none { it.name.endsWith(".partial") })
               }
