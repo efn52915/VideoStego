@@ -2025,6 +2025,7 @@ internal var directoryScanPendingSnapshot: Pair<List<File>, Map<File, FileRowMet
             super.onBindViewHolder(h, position, payloads)
         }
 
+        @androidx.media3.common.util.UnstableApi
         override fun onBindViewHolder(h: Holder, position: Int) {
             this@FileManagerActivity.bindFileManagerRow(h, position)
         }
