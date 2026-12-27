@@ -8,6 +8,7 @@ on:
       - 归档优化整合源码-1.zip
 permissions:
   contents: write
+  actions: write
 concurrency:
   group: unpack-source-${{ github.ref }}
   cancel-in-progress: false
@@ -71,6 +72,15 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add _source_unpacked
-          git diff --cached --quiet && echo "No extracted changes" && exit 0
-          git commit -m "Refresh unpacked source archive"
-          git push
+          if ! git diff --cached --quiet; then
+            git commit -m "Refresh unpacked source archive"
+            git push
+          else
+            echo "No extracted changes"
+          fi
+      - name: Dispatch Android verification for the refreshed source
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api --method POST "repos/$GITHUB_REPOSITORY/actions/workflows/android-ci.yml/dispatches" \
+            -f ref="$GITHUB_REF_NAME"
