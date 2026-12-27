@@ -33,7 +33,6 @@ import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
-import org.apache.commons.compress.archivers.tar.TarArchiveInputStream
 import com.example.videostego.archive.ZipSelectionPolicy
 import com.example.videostego.archive.ZipArchiveEditor
 import com.example.videostego.archive.Zip4jArchiveEditor
@@ -49,10 +48,7 @@ import com.example.videostego.ui.fm.ZArchiverPalette
 import com.example.videostego.ui.fm.ZArchiverSettingsDialog
 import com.example.videostego.ui.fm.ZArchiverTheme
 import com.example.videostego.ui.fm.FileManagerCacheHub
-import org.apache.commons.compress.compressors.bzip2.BZip2CompressorInputStream
-import org.tukaani.xz.XZInputStream
 import org.apache.commons.compress.archivers.sevenz.SevenZFile
-import java.util.zip.GZIPInputStream
 import kotlin.concurrent.thread
 
 /** Full-featured shared-storage file manager. The original stego MainActivity remains untouched. */
@@ -5570,32 +5566,11 @@ internal var directoryScanPendingSnapshot: Pair<List<File>, Map<File, FileRowMet
     private fun browseTar(file: File) {
         thread(name = "fm-tar-list") {
             val entries = try {
-                val lower = file.name.lowercase(Locale.ROOT)
-                val bufferSize = archiveBufferSize()
-                val raw = java.io.BufferedInputStream(FileInputStream(file), bufferSize)
-                val decoded: java.io.InputStream = when {
-                    lower.endsWith(".tar.gz") || lower.endsWith(".tgz") -> GZIPInputStream(raw, bufferSize)
-                    lower.endsWith(".tar.bz2") || lower.endsWith(".tbz") || lower.endsWith(".tbz2") -> BZip2CompressorInputStream(raw, true)
-                    lower.endsWith(".tar.xz") || lower.endsWith(".txz") -> XZInputStream(raw)
-                    lower.endsWith(".tar") -> raw
-                    else -> throw IllegalArgumentException("不支持的 TAR 压缩格式")
-                }
-                decoded.use { stream -> TarArchiveInputStream(stream).use { archive ->
-                    val out = ArrayList<Triple<String, Boolean, Long>>()
-                    var entry = archive.nextTarEntry
-                    var declaredBytes = 0L
-                    while (entry != null) {
-                        ArchiveSafetyPolicy.validateEntryCount(out.size + 1, "TAR 目录")
-                        if (entry.isFile) {
-                            ArchiveSafetyPolicy.validateDeclaredSize(entry.size, "TAR 条目")
-                            ArchiveSafetyPolicy.validateDeclaredTotalSize(declaredBytes, entry.size, "TAR 压缩包")
-                            if (entry.size >= 0L) declaredBytes += entry.size
-                        }
-                        out.add(Triple(entry.name, entry.isDirectory, entry.size.coerceAtLeast(0L)))
-                        entry = archive.nextTarEntry
-                    }
-                    out
-                } }
+                com.example.videostego.archive.TarArchiveCatalog.list(
+                    archive = file,
+                    bufferSize = archiveBufferSize(),
+                    isCancelled = { Thread.currentThread().isInterrupted }
+                )
             } catch (e: Exception) {
                 runOnUiThread { toast("无法读取 TAR 目录：${e.message}") }
                 return@thread
