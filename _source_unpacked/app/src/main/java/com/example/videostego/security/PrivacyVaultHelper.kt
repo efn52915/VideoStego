@@ -101,7 +101,7 @@ internal object PrivacyVaultHelper {
                         .setTitle("隐私保险箱（${files.size} 项，已加密）")
                         .setItems(labels) { _, idx ->
                             val chosen = files[idx]
-                            val ops = arrayOf("还原到 Download 目录", "安全粉碎删除（不可恢复）")
+                            val ops = arrayOf("还原到 Download 目录", "覆写后删除（闪存无法保证彻底清除）")
                             AlertDialog.Builder(activity)
                                 .setTitle(chosen.name)
                                 .setItems(ops) { _, op ->
@@ -110,7 +110,7 @@ internal object PrivacyVaultHelper {
                                         1 -> thread(name = "fm-vault-shred") {
                                             val ok = AppSecurityExtras.shredFile(chosen, 1)
                                             activity.runOnUiThread {
-                                                Toast.makeText(activity, if (ok) "已粉碎删除" else "删除失败", Toast.LENGTH_SHORT).show()
+                                                Toast.makeText(activity, if (ok) "已覆写并删除（无法保证底层数据彻底清除）" else "删除失败", Toast.LENGTH_SHORT).show()
                                                 loadVaultBrowser(activity)
                                             }
                                         }
