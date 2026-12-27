@@ -4,6 +4,7 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.activity.OnBackPressedCallback
 import android.app.AlertDialog
 import android.app.ProgressDialog
+import android.annotation.SuppressLint
 import android.content.ClipData
 import android.content.Context
 import android.content.Intent
@@ -1188,6 +1189,7 @@ internal var directoryScanPendingSnapshot: Pair<List<File>, Map<File, FileRowMet
             .onFailure { toast("无法打开系统目录授权：${it.message}") }
     }
 
+    @SuppressLint("WrongConstant") // The flags are explicitly masked to READ/WRITE grants before persistence.
     @Deprecated("Use the system document picker result")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
@@ -5727,6 +5729,7 @@ internal var directoryScanPendingSnapshot: Pair<List<File>, Map<File, FileRowMet
             .show().also { com.example.videostego.ui.fm.FmDialogFactory.applyTheme(it, this@FileManagerActivity) }
     }
 
+    @androidx.media3.common.util.UnstableApi
     internal fun openFile(file: File) {
         if (com.example.videostego.storage.PrivilegedStorageBridge.isRestrictedAndroidPath(file.absolutePath)) {
             withStagedRestrictedFile(file) { staged -> openFile(staged) }
