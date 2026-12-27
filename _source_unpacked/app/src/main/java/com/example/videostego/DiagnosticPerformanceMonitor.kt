@@ -30,7 +30,12 @@ internal object DiagnosticPerformanceMonitor {
     fun start(context: Context) {
         appContext = context.applicationContext
         if (!started.compareAndSet(false, true)) return
-        executor.scheduleWithFixedDelay({ capture("periodic") }, 10L, 15L, TimeUnit.SECONDS)
+        executor.scheduleWithFixedDelay(
+            { capture("periodic") },
+            10L,
+            DiagnosticPerformancePolicy.SAMPLE_INTERVAL_MS,
+            TimeUnit.MILLISECONDS
+        )
     }
 
     fun setForeground(isForeground: Boolean) {
@@ -40,7 +45,10 @@ internal object DiagnosticPerformanceMonitor {
 
     private fun capture(trigger: String) {
         val context = appContext ?: return
-        if (!foreground.get() || !DiagnosticCenter.isAutoCaptureEnabled(context)) return
+        // Background archive/copy workers may still be active after every Activity stops.
+        // Keep low-frequency sampling enabled while the process is alive; avoid waking the
+        // device every few seconds just to poll a foreground-only condition.
+        if (!DiagnosticCenter.isAutoCaptureEnabled(context)) return
 
         val now = SystemClock.elapsedRealtime()
         val previousSample = lastSampleAt.get()
@@ -72,6 +80,7 @@ internal object DiagnosticPerformanceMonitor {
             val severity = DiagnosticPerformancePolicy.severity(systemMemory.lowMemory, availableStorage)
             val detail = buildString {
                 append("trigger=").append(trigger).append('\n')
+                append("appForeground=").append(foreground.get()).append('\n')
                 append("sampleIntervalMs=").append(if (previousSample > 0L) now - previousSample else 0L).append('\n')
                 append("processPssKb=").append(processMemory?.totalPss ?: -1).append('\n')
                 append("javaHeapUsedBytes=").append(heapUsed).append('\n')
