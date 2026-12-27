@@ -9,7 +9,6 @@ import java.util.concurrent.atomic.AtomicBoolean
 import org.apache.commons.compress.archivers.tar.TarArchiveEntry
 import org.apache.commons.compress.archivers.tar.TarArchiveOutputStream
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -88,6 +87,44 @@ class TarArchiveCatalogTest {
         }.exceptionOrNull()
         assertTrue(failure is IllegalArgumentException)
         assertTrue("raw input must close for unsupported codec selection", raw.closed)
+    }
+
+
+    @Test
+    fun listsAllSupportedCompressedTarVariants() {
+        val root = createTestTempDir("tar-catalog-codecs-")
+        try {
+            val source = File(root, "source.txt").apply { writeText("codec catalog payload") }
+            listOf("tar.gz", "tar.bz2", "tar.xz").forEach { format ->
+                val archive = File(root, "catalog.$format")
+                TarArchiveCreator.create(listOf(source), archive, format)
+                val entries = TarArchiveCatalog.list(archive, 64 * 1024)
+                assertTrue("catalog should contain the source for $format", entries.any {
+                    it.first == source.name && !it.second && it.third == source.length()
+                })
+            }
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun rejectsCorruptGzipTrailerDuringCatalogScan() {
+        val root = createTestTempDir("tar-catalog-gzip-trailer-")
+        try {
+            val source = File(root, "source.txt").apply { writeText("catalog gzip integrity") }
+            val archive = File(root, "catalog.tar.gz")
+            TarArchiveCreator.create(listOf(source), archive, "tar.gz")
+            val encoded = archive.readBytes()
+            val trailerStart = encoded.size - 8
+            encoded[trailerStart] = (encoded[trailerStart].toInt() xor 0x01).toByte()
+            archive.writeBytes(encoded)
+
+            val failure = runCatching { TarArchiveCatalog.list(archive, 64 * 1024) }.exceptionOrNull()
+            assertTrue("catalog scan must validate the GZIP footer", failure is IOException)
+        } finally {
+            root.deleteRecursively()
+        }
     }
 
     private class CloseTrackingInputStream(delegate: ByteArrayInputStream) : FilterInputStream(delegate) {
