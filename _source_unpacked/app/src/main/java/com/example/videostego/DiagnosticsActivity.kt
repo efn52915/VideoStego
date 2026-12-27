@@ -293,10 +293,15 @@ class DiagnosticsActivity : Activity() {
             val pss = DiagnosticEventFields.value(it.raw, "processPssKb").ifBlank { "—" }
             val heap = DiagnosticEventFields.value(it.raw, "javaHeapUsagePercent").ifBlank { "—" }
             val cpu = DiagnosticEventFields.value(it.raw, "cpuSingleCorePercent").ifBlank { "—" }
+            val foreground = when (DiagnosticEventFields.value(it.raw, "appForeground")) {
+                "true" -> "前台"
+                "false" -> "后台"
+                else -> "—"
+            }
             val free = DiagnosticEventFields.value(it.raw, "appInternalAvailableBytes").toLongOrNull()
                 ?.let { bytes -> String.format(Locale.ROOT, "%.0f", bytes / (1024.0 * 1024.0)) } ?: "—"
-            "最近性能采样：PSS ${pss} KB · Java 堆 ${heap}% · CPU ${cpu}% · 内部可用 ${free} MB"
-        } ?: "最近性能采样：暂无（应用前台运行约 1 分钟后自动采集）"
+            "最近性能采样：${foreground} · PSS ${pss} KB · Java 堆 ${heap}% · CPU ${cpu}% · 内部可用 ${free} MB"
+        } ?: "最近性能采样：暂无（应用进程运行期间约每分钟自动采集，后台任务也会记录）"
         val snapshotLabel = if (snapshotComplete) {
             "快照状态：完整（主日志、轮转日志与任务日志）"
         } else {
@@ -402,6 +407,7 @@ class DiagnosticsActivity : Activity() {
                     "Native 堆：${metric("nativeHeapAllocatedBytes", " B")}\\n" +
                     "系统可用内存：${metric("systemAvailableMemoryBytes", " B")}\\n" +
                     "应用私有空间可用：${metric("appInternalAvailableBytes", " B")}\\n" +
+                    "采样时状态：${if (metric("appForeground") == "true") "前台" else "后台"}\\n" +
                     "单核等效 CPU：${metric("cpuSingleCorePercent", "%")} · Java 线程估算：${metric("activeJavaThreadsEstimate")}"
             ) { showEventDetail(latestSample) }
         }
@@ -497,7 +503,7 @@ class DiagnosticsActivity : Activity() {
             .mapNotNull { key -> field(key).takeIf { it.isNotBlank() }?.let { "$key=$it" } }
             .joinToString("\n"))
         section("性能指标", listOf(
-            "elapsedMs", "bytes", "entries", "averageBytesPerSecond",
+            "elapsedMs", "bytes", "entries", "averageBytesPerSecond", "appForeground",
             "processPssKb", "javaHeapUsedBytes", "javaHeapMaxBytes", "javaHeapUsagePercent",
             "nativeHeapAllocatedBytes", "systemAvailableMemoryBytes", "systemMemoryThresholdBytes",
             "appInternalAvailableBytes", "appInternalTotalBytes", "processCpuTimeMs",
