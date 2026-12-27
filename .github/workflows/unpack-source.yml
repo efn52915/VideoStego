@@ -71,6 +71,35 @@ jobs:
                   if permissions and target.exists():
                       target.chmod(permissions)
 
+          manifest = staging / "SOURCE_SHA256SUMS.txt"
+          if not manifest.is_file():
+              raise SystemExit("SOURCE_SHA256SUMS.txt is missing")
+          expected = {}
+          for line in manifest.read_text(encoding="utf-8").splitlines():
+              if not line.strip():
+                  continue
+              digest, relative = line.split("  ", 1)
+              rel = PurePosixPath(relative)
+              if rel.is_absolute() or any(part in ("", ".", "..") for part in rel.parts):
+                  raise SystemExit(f"Unsafe checksum path: {relative}")
+              target = staging.joinpath(*rel.parts)
+              if not target.is_file():
+                  raise SystemExit(f"Checksum target is missing: {relative}")
+              import hashlib
+              actual = hashlib.sha256(target.read_bytes()).hexdigest()
+              if actual != digest:
+                  raise SystemExit(f"SHA-256 mismatch: {relative}")
+              expected[relative] = digest
+          actual_files = {
+              item.relative_to(staging).as_posix()
+              for item in staging.rglob("*")
+              if item.is_file() and item.name != "SOURCE_SHA256SUMS.txt"
+          }
+          if set(expected) != actual_files:
+              missing = sorted(set(expected) - actual_files)
+              unlisted = sorted(actual_files - set(expected))
+              raise SystemExit(f"Checksum coverage mismatch; missing={missing[:5]}, unlisted={unlisted[:5]}")
+
           if out.exists():
               shutil.rmtree(out)
           staging.rename(out)
