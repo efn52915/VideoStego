@@ -1,4 +1,5 @@
 name: Android source verification
+# Rebuild the bundled Zip4j AES patch before compiling and running regression tests.
 on:
   push:
     branches:
