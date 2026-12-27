@@ -129,7 +129,11 @@ class VideoStegoApplication : Application(), Configuration.Provider {
                 val lag = now - heartbeat.get()
                 if (lag >= 5000L && now - lastReportedAt >= 10000L) {
                     lastReportedAt = now
-                    DiagnosticCenter.record(this, "性能", "检测到主线程疑似卡顿", "heartbeatDelayMs=$lag; thresholdMs=5000", severity = "ERROR")
+                    val mainThread = Looper.getMainLooper().thread
+                    val stack = runCatching { mainThread.stackTrace.joinToString("\n") { "    at $it" } }.getOrDefault("主线程堆栈不可用")
+                    DiagnosticCenter.record(this, "性能", "检测到主线程疑似卡顿",
+                        "heartbeatDelayMs=$lag; thresholdMs=5000; mainThreadState=${mainThread.state}\nmainThreadStack=\n$stack",
+                        severity = "ERROR")
                 }
             }
         }, "Diagnostic-Stall-Watchdog").apply { isDaemon = true; start() }

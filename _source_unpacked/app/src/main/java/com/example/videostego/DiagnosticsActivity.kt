@@ -70,8 +70,8 @@ class DiagnosticsActivity : Activity() {
         val header = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL; setPadding(dp(18), dp(18), dp(18), dp(14)); setBackgroundColor(card)
         }
-        header.addView(TextView(this).apply { text = "诊断中心"; textSize = 23f; setTextColor(ink); setTypeface(null, Typeface.BOLD) })
-        header.addView(TextView(this).apply { text = "统一运行事件 · 崩溃与卡顿 · 页面生命周期 · 文件/归档/隐藏/提取 · 存储与权限"; textSize = 12f; setTextColor(muted); setPadding(0, dp(5), 0, 0) })
+        header.addView(TextView(this).apply { text = "运行诊断工作台"; textSize = 23f; setTextColor(ink); setTypeface(null, Typeface.BOLD) })
+        header.addView(TextView(this).apply { text = "故障记录 · 性能追踪 · 任务事件 · 脱敏导出"; textSize = 12f; setTextColor(muted); setPadding(0, dp(5), 0, 0) })
         root.addView(header)
 
         val stats = TextView(this).apply {
@@ -142,6 +142,19 @@ class DiagnosticsActivity : Activity() {
         root.addView(retentionRow)
         retentionSpinner.setSelection(retentionOptions.indexOf("${cachedRetentionMb} MB").coerceAtLeast(0))
 
+        // Keep the event timeline visible on small screens; filters are opt-in.
+        val filterPanel = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val filterViews = listOf(search, filters, taskFilters, retentionRow)
+        filterViews.forEach { root.removeView(it); filterPanel.addView(it) }
+        val filterToggle = action("搜索与筛选  ▾") {}
+        filterPanel.visibility = View.GONE
+        filterToggle.setOnClickListener {
+            val show = filterPanel.visibility != View.VISIBLE
+            filterPanel.visibility = if (show) View.VISIBLE else View.GONE
+            filterToggle.text = if (show) "收起搜索与筛选  ▴" else "搜索与筛选  ▾"
+        }
+        root.addView(filterToggle, LinearLayout.LayoutParams(-1, dp(42)))
+        root.addView(filterPanel, LinearLayout.LayoutParams(-1, -2))
         val scroll = ScrollView(this).apply { setFillViewport(true); setPadding(dp(10), dp(4), dp(10), dp(8)) }
         eventList = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         scroll.addView(eventList)
