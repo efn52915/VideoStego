@@ -87,9 +87,7 @@ class TarArchiveExtractorTest {
             // A second concatenated TAR makes the compressed payload larger than the
             // GZIP input buffer. The TAR reader stops at the first archive's end marker,
             // so only an explicit outer-stream drain can reach and validate the trailer.
-            val secondPayload = ByteArray(256 * 1024) { index ->
-                ((index * 73 + index / 7 + (index ushr 3)) and 0xff).toByte()
-            }
+            val secondPayload = ByteArray(256 * 1024).also { java.util.Random(42L).nextBytes(it) }
             val secondTar = tarBytes("second.bin", secondPayload)
             val archive = File(root, "concatenated.tar.gz")
             GZIPOutputStream(FileOutputStream(archive)).use { gzip ->
