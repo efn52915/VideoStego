@@ -36,7 +36,7 @@ internal object NativeSevenZipRunner {
         val args = ArrayList<String>(sources.size + 12)
         args.addAll(listOf(
             "videostego-7zip", "a", "-t7z", "-m0=lzma2", "-mmt=on",
-            "-mx=1", "-y", "-bsp1", "-bso1", output.absolutePath, "--"
+            "-mx=1", "-spd", "-y", "-bsp1", "-bso1", output.absolutePath, "--"
         ))
         sources.forEach { source ->
             val name = source.name
@@ -83,7 +83,7 @@ internal object NativeSevenZipRunner {
         val workingDirectory = archive.canonicalFile.parentFile
             ?: throw IOException("原生 7Z 解压工作目录无效")
         val args = arrayOf(
-            "videostego-7zip", "x", "-y", "-mmt=on", "-bsp1", "-bso1",
+            "videostego-7zip", "x", "-spd", "-y", "-mmt=on", "-bsp1", "-bso1",
             "-o${destination.absolutePath}", archive.absolutePath
         )
         val recentOutput = ArrayDeque<String>()
