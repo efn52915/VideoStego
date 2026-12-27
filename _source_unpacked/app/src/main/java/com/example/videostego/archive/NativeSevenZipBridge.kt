@@ -17,6 +17,7 @@ internal object NativeSevenZipBridge {
 
     external fun nativeRun(
         args: Array<String>,
+        workingDirectory: String,
         cancellation: NativeSevenZipCancel,
         output: NativeSevenZipOutput
     ): Int
