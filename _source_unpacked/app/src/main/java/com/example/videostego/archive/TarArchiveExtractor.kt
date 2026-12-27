@@ -6,6 +6,7 @@ import java.io.BufferedOutputStream
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
+import java.io.FilterInputStream
 import java.io.IOException
 import java.nio.file.Files
 import java.util.UUID
@@ -72,7 +73,12 @@ internal object TarArchiveExtractor {
                 throw error
             }
             decoded.use { decompressed ->
-                TarArchiveInputStream(decompressed).use { input ->
+                // Closing TarArchiveInputStream at the TAR end marker must not close the
+                // decompressor before its checksum/size trailer has been consumed.
+                val nonClosing = object : FilterInputStream(decompressed) {
+                    override fun close() {}
+                }
+                TarArchiveInputStream(nonClosing).use { input ->
                     var lastProgressAt = System.nanoTime()
                     var lastProgressBytes = 0L
                     val guard = ZipSelectionPolicy.EntryPathGuard()
@@ -156,6 +162,14 @@ internal object TarArchiveExtractor {
                         }
                         entry = input.nextTarEntry
                     }
+                }
+                // TAR end markers can appear before the end of the compressed stream.
+                // Drain the outer codec explicitly so GZIP CRC/ISIZE, BZIP2 and XZ
+                // integrity checks run before staged files are atomically published.
+                val drainBuffer = ByteArray(codecInputBufferSize)
+                while (true) {
+                    checkCancelled(isCancelled)
+                    if (ArchiveReadPipeline.readChunk(decompressed, drainBuffer) < 0) break
                 }
             }
             if (normalizedSelection != null && extractedEntries == 0) throw IOException("所选项目没有可提取的 TAR 条目")

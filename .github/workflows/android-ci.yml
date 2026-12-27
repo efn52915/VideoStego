@@ -40,7 +40,7 @@ jobs:
         working-directory: _source_unpacked
         run: |
           chmod +x ./gradlew
-          ./gradlew --no-daemon --stacktrace :app:assembleDebug :app:testDebugUnitTest :app:lintDebug
+          ./gradlew --no-daemon --stacktrace --continue :app:assembleDebug :app:testDebugUnitTest :app:lintDebug
       - name: Package complete source ZIP
         if: success()
         working-directory: _source_unpacked
