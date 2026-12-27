@@ -552,12 +552,12 @@ class MainActivity : Activity() {
         ))
         setContentView(appShell)
         val taskControlFilter = IntentFilter(AppTaskControl.ACTION_CANCEL_STEGO_TASK)
-        androidx.core.content.ContextCompat.registerReceiver(
-            this,
-            taskControlReceiver,
-            taskControlFilter,
-            androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED
-        )
+        if (Build.VERSION.SDK_INT >= 33) {
+            registerReceiver(taskControlReceiver, taskControlFilter, Context.RECEIVER_NOT_EXPORTED)
+        } else {
+            @Suppress("DEPRECATION")
+            registerReceiver(taskControlReceiver, taskControlFilter)
+        }
         taskControlReceiverRegistered = true
         // 同步搭建工作区 UI，去掉「正在加载工作区…」整页占位，避免从文件管理返回时闪白。
         if (!isFinishing && !isDestroyed) {

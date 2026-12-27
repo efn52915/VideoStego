@@ -8,11 +8,6 @@ import java.io.File
 import java.io.InputStream
 import java.io.OutputStream
 
-private object DiscardingOutputStream : OutputStream() {
-    override fun write(value: Int) = Unit
-    override fun write(buffer: ByteArray, offset: Int, length: Int) = Unit
-}
-
 /** Stable reference for either a normal filesystem node or a SAF document. */
 sealed class StorageRef {
     data class Path(val file: File) : StorageRef()
@@ -439,7 +434,7 @@ class UnifiedStorage(context: Context) {
                         java.nio.file.Files.move(staging.toPath(), target.toPath())
                         published = true
                         val readBack = target.inputStream().buffered().use { input ->
-                            StorageStreamTransfer.copy(input, DiscardingOutputStream, copied.bytesCopied, isCancelled)
+                            StorageStreamTransfer.copy(input, java.io.OutputStream.nullOutputStream(), copied.bytesCopied, isCancelled)
                         }
                         if (!java.security.MessageDigest.isEqual(copied.sha256, readBack.sha256)) {
                             throw java.io.IOException("目标文件 SHA-256 校验失败")
@@ -458,7 +453,7 @@ class UnifiedStorage(context: Context) {
                         val copied = output.use { to -> StorageStreamTransfer.copy(from, to, expectedLength, isCancelled, onProgress) }
                         val readBackInput = openInput(destination) ?: throw java.io.IOException("无法回读 SAF 目标进行校验")
                         val readBack = readBackInput.use { input ->
-                            StorageStreamTransfer.copy(input, DiscardingOutputStream, copied.bytesCopied, isCancelled)
+                            StorageStreamTransfer.copy(input, java.io.OutputStream.nullOutputStream(), copied.bytesCopied, isCancelled)
                         }
                         if (!java.security.MessageDigest.isEqual(copied.sha256, readBack.sha256)) {
                             throw java.io.IOException("SAF 目标 SHA-256 校验失败")

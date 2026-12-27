@@ -9,7 +9,6 @@ import android.widget.ScrollView
 import android.widget.TextView
 import java.io.File
 
-@androidx.media3.common.util.UnstableApi
 internal fun FileManagerActivity.showHomeContentContent(
         shortcuts: List<Triple<String, String, File>>,
         favorites: List<File>,

@@ -78,7 +78,6 @@ private fun FileManagerActivity.applyThumbnailScaleType(iconView: android.widget
 }
 
 /** One activation path for the thumbnail/icon and the rest of a row. */
-@androidx.media3.common.util.UnstableApi
 private fun FileManagerActivity.activateFileManagerRow(file: File, isDirectory: Boolean) {
     if (pickerMode) {
         if (isDirectory) {
@@ -106,7 +105,6 @@ private fun FileManagerActivity.activateFileManagerRow(file: File, isDirectory: 
 }
 
 /** Long-press policy shared by the thumbnail/icon and the row surface. */
-@androidx.media3.common.util.UnstableApi
 private fun FileManagerActivity.activateFileManagerRowLongPress(file: File, isDirectory: Boolean) {
     if (pickerMode && isDirectory) {
         navigateDirectoryEntry(file)
@@ -121,7 +119,6 @@ private fun FileManagerActivity.activateFileManagerRowLongPress(file: File, isDi
     }
 }
 
-@androidx.media3.common.util.UnstableApi
 internal fun FileManagerActivity.bindFileManagerRow(h: FileManagerActivity.FilesAdapter.Holder, position: Int) {
     val activity = this
     val file = adapter.snapshot().getOrNull(position) ?: return
