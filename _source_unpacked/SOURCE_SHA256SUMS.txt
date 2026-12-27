@@ -10,7 +10,7 @@ d6e58d5f1fddefc614c53f2e783e082ff5fa669dd771ef51a4f969f74df678b4  app/build.grad
 f34831b6c71cd844e1d35d1be49d5e79447c5ab856346531b1e8676fda7374b1  app/libs/lifecycle-common-2.6.2.jar
 34e8b2bfc74e23c1525e3da903ae449b7f1b440aef45e18159ee470e91997f48  app/libs/profileinstaller-1.3.0.aar
 99326d3eeca4a64671bc8802f1e45f4e6b348e8c7faba230c3854d316809ffcf  app/libs/room-common-2.6.1.jar
-896f776950151df8d6c2145118cc0df87e19978b3930978747c1e75cb0d2db28  app/libs/zip4j-2.11.5.jar
+6ea1e02d8d26985c43b62f82173d50566395e93b9b6f82ad9b90f22cd0a7c3dc  app/libs/zip4j-2.11.5.jar
 733f2b670e512213def7d81697713cb2c999500273e3f7768e278cfb66279c1b  app/proguard-rules.pro
 19b1d40f02109abc990666ff2a7e1c81ad6f245811ea8a379e13ce7b498b4110  app/src/main/AndroidManifest.xml
 8cf9e773fcddaad3d79aa22234aacc2df12efdf71e112c15d80bebce45013494  app/src/main/java/com/example/videostego/ApkBundleInstallStatusReceiver.kt
@@ -50,7 +50,7 @@ d3009a9129350dfebb437bff8941042653accf18994ae10f09151541ef6d775f  app/src/main/j
 72ba13fab050dc195bbbc180ae59771c2c57941075f24230367e09113ab56ecd  app/src/main/java/com/example/videostego/FastIntegrityDigest.kt
 1ad3d2ca7cd297637bd89d67785cb06853dbc8fa03db478ad653c9d65fcadeed  app/src/main/java/com/example/videostego/FileChunkOperations.kt
 8cbd11b062b7e6adf7885c0ed0a71621faa93d54beae184ee30e816bb898c214  app/src/main/java/com/example/videostego/FileContentSnapshot.kt
-7381e099c68e0de6d6de851ee20ce17aa2a60b15ffba310015010b1b9d8dcaf3  app/src/main/java/com/example/videostego/FileManagerActivity.kt
+36642826e879c319adfe311d3a855772695526a41620bed6f7722d81dac9771d  app/src/main/java/com/example/videostego/FileManagerActivity.kt
 2dd4242965e4e4be83ce877bf4f92651e98051f4957ea6bf1ebe7e562887122c  app/src/main/java/com/example/videostego/FileManagerAdapterSnapshot.kt
 794d3888240c980ca2fc434ae36f892d780d87a410e5f39bc84f21fc83da50ea  app/src/main/java/com/example/videostego/FileManagerApkInstaller.kt
 8b4c8fd3cbbc94120ec3bf593491a47331ef430eea25dd97e395b5f120b618e4  app/src/main/java/com/example/videostego/FileManagerArchiveActions.kt
@@ -223,6 +223,7 @@ c9c895ea9213ec3a21a8957b5e35c819fe658dc3f446c4556dfdb7b150f761f2  app/src/main/j
 fd38bdc8574f8ae004df7490a1ba2489b49b09afa1017909d2596407c292ef85  app/src/main/java/com/example/videostego/archive/SevenZipMultiVolumeChannel.kt
 916c6b6cde44ac7f0f2358cef45706ed241c372dce1cc410cf9b598e3d185312  app/src/main/java/com/example/videostego/archive/SevenZipVolumeSplitter.kt
 86a3feb537d6d5d8c56762703dea3a801a03466061fdb650bf471c96eb40bfe0  app/src/main/java/com/example/videostego/archive/SimpleZipStoreCreator.kt
+d852d842a3fef3486be89476d68933e99111dba7b20d03b260bc6995f16e9e9f  app/src/main/java/com/example/videostego/archive/TarArchiveCatalog.kt
 057eedf94276d37cb9c95e7e5f0c431b4e736b3f5bcd4742826ef48461b70b8f  app/src/main/java/com/example/videostego/archive/TarArchiveCreator.kt
 b81ccfb1979be50a949646799dc903df7820456de25686244e4e3cdf871c1db2  app/src/main/java/com/example/videostego/archive/TarArchiveExtractor.kt
 5146f3d41dfe8d9b080ce6e9cb22026400e3e43a3c14b04f3f8a34287559b860  app/src/main/java/com/example/videostego/archive/TarIntegrityTester.kt
@@ -406,6 +407,7 @@ d1d07ed42426b39c04899eb708072a869363fddd650bef107199dfb66f63057b  app/src/test/j
 7d8eacfe0b871f6f4a3d56118e9e576f3776fb2f4db8c6aff8de97af5ffcb93e  app/src/test/java/com/example/videostego/archive/SevenZipPasswordWriteTest.kt
 f1354e300905cdcdaf4812f6dd8c44189cc42db7eb4180fb67ee1e63e1b71be5  app/src/test/java/com/example/videostego/archive/Sgcm3CarrierPayloadTest.kt
 c822445c5eb42c788bbf75f562fc63ce72cf78c57795ef7069a6234117959087  app/src/test/java/com/example/videostego/archive/SimpleZipStoreCreatorTest.kt
+eed3f9f25cc04e7c86961ecb004e9f8e1f57997cb5963ccf56fb09bbd7567aa4  app/src/test/java/com/example/videostego/archive/TarArchiveCatalogTest.kt
 8b69c3ed53a78e78c7c036c4e0dedfe910d9f322deeb39ec00ed325a513cec7d  app/src/test/java/com/example/videostego/archive/TarArchiveCreatorTest.kt
 07d74e449825a77b38230f68bb640fc1c7e2712004fb62cbd1b03726a9e18041  app/src/test/java/com/example/videostego/archive/TarArchiveExtractorTest.kt
 4aceb5eb5931960e04f8d90c050341efe2f9c5f371169dee48b11bcf3b874cd1  app/src/test/java/com/example/videostego/archive/TarIntegrityTesterTest.kt
