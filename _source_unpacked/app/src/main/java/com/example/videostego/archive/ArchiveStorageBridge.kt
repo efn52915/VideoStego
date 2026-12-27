@@ -19,7 +19,8 @@ object ArchiveStorageBridge {
         val format: ArchiveFormat,
         val entryCount: Int,
         val bytesWritten: Long,
-        val failedEntries: List<String> = emptyList()
+        val failedEntries: List<String> = emptyList(),
+        val engine: String = "unspecified"
     )
 
     /** Runs a File-based archive operation against either a path or a SAF document. */
@@ -136,7 +137,7 @@ object ArchiveStorageBridge {
                         if (isCancelled()) throw InterruptedException("归档提取已取消")
                         emitProgress(count, bytes, name)
                     }
-                    ExtractionResult(format, result.entryCount, result.bytesWritten)
+                    ExtractionResult(format, result.entryCount, result.bytesWritten, engine = result.engine)
                 }
                 ArchiveFormat.RAR -> {
                     val result = RarArchiveExtractor.extract(file, destination, password, selectedNames, bufferSize) { count, bytes, name ->
