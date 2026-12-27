@@ -81,7 +81,7 @@ internal object ArchiveSpeedBenchmark {
     }
 
     private fun execute(context: Context, update: (String) -> Unit): String {
-        val root = File(context.cacheDir, "archive-speed-${System.nanoTime()}")
+        val root = File(context.cacheDir.canonicalFile, "archive-speed-${System.nanoTime()}")
         check(root.mkdirs()) { "无法创建临时测试目录" }
         try {
             val sources = (0 until 8).map { index ->
