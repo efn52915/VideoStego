@@ -5,6 +5,8 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
@@ -109,6 +111,30 @@ class ArchiveCodecInteropTest {
                 TarArchiveExtractor.extract(archive, destination)
                 assertTreeHashes(File(destination, source.name), expected)
             }
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun realZip64EntryCountBeyondClassicLimitIsReadableByAppAndSevenZip() {
+        val sevenZip = listOf("7zz", "7z").firstOrNull(::commandAvailable) ?: run {
+            assumeTrue("7-Zip CLI is required for ZIP64 interoperability test", false)
+            return
+        }
+        val root = createTestTempDir("zip64-entry-count-")
+        try {
+            val archive = File(root, "many-entries.zip")
+            ZipOutputStream(archive.outputStream().buffered()).use { output ->
+                repeat(65_536) { index ->
+                    output.putNextEntry(ZipEntry("entry-%05d.txt".format(index)))
+                    output.closeEntry()
+                }
+            }
+
+            val entries = Zip4jArchiveReader.list(archive)
+            assertEquals("ZIP64 entry count must exceed the classic ZIP limit", 65_536, entries.size)
+            runCommand(listOf(sevenZip, "t", archive.absolutePath), root)
         } finally {
             root.deleteRecursively()
         }
