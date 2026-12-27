@@ -1,6 +1,12 @@
 name: Unpack source archive
 on:
   workflow_dispatch:
+    inputs:
+      skip_android_dispatch:
+        description: Skip a second Android build when the archive was just verified by Android CI
+        required: false
+        type: boolean
+        default: false
   push:
     branches:
       - codex/source-unpack
@@ -61,6 +67,14 @@ jobs:
                       raise SystemExit(f"Unsafe ZIP path: {info.filename}")
 
               z.extractall(staging)
+              # Python's zipfile.extractall does not restore Unix executable bits.
+              # Restore only ordinary permission bits after all paths were validated.
+              for info in infos:
+                  rel = PurePosixPath(info.filename.replace("\\", "/"))
+                  target = staging.joinpath(*rel.parts)
+                  permissions = (info.external_attr >> 16) & 0o777
+                  if permissions and target.exists():
+                      target.chmod(permissions)
 
           if out.exists():
               shutil.rmtree(out)
@@ -81,6 +95,11 @@ jobs:
       - name: Dispatch Android verification for the refreshed source
         env:
           GH_TOKEN: ${{ github.token }}
+          SKIP_ANDROID_DISPATCH: ${{ inputs.skip_android_dispatch }}
         run: |
+          if [[ "$SKIP_ANDROID_DISPATCH" == "true" ]]; then
+            echo "Archive already passed Android verification; skipping redundant build dispatch."
+            exit 0
+          fi
           gh api --method POST "repos/$GITHUB_REPOSITORY/actions/workflows/android-ci.yml/dispatches" \
             -f ref="$GITHUB_REF_NAME"

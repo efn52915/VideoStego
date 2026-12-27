@@ -9,17 +9,24 @@ on:
       - .github/workflows/android-ci.yml
       - _source_unpacked/**
       - '!_source_unpacked/SOURCE_SHA256SUMS.txt'
+
+permissions:
+  contents: write
+  actions: write
+
 jobs:
   android:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+
       - name: Set up Java
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '21'
+
       - name: Locate and prepare preinstalled Android SDK
         run: |
           echo "ANDROID_HOME=$ANDROID_HOME"
@@ -27,22 +34,28 @@ jobs:
           test -n "$SDKMANAGER"
           yes | "$SDKMANAGER" --licenses >/dev/null
           "$SDKMANAGER" --install "platforms;android-36" "build-tools;36.0.0" "platform-tools" "ndk;27.2.12479018"
+          NDK="$ANDROID_HOME/ndk/27.2.12479018"
+          test -x "$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android29-clang"
+          echo "ANDROID_NDK_HOME=$NDK" >> "$GITHUB_ENV"
+
       - name: Restore verified 7-Zip ARM64 engine cache
         id: sevenzip-cache
-        uses: actions/cache@v4
+        uses: actions/cache/restore@v4
         with:
           path: |
             _source_unpacked/app/src/main/jniLibs/arm64-v8a/libvideostego_7zip.so
             _source_unpacked/app/src/main/jniLibs/arm64-v8a/libc++_shared.so
           key: linux-7zip-26.06-ndk27.2-${{ hashFiles('_source_unpacked/tools/7zip-native/**') }}
+
       - name: Build or verify official 7-Zip 26.06 for Android arm64
+        id: sevenzip-build
         working-directory: _source_unpacked
         env:
           SEVENZIP_CACHE_HIT: ${{ steps.sevenzip-cache.outputs.cache-hit }}
         run: |
           LIBDIR=app/src/main/jniLibs/arm64-v8a
           LIB="$LIBDIR/libvideostego_7zip.so"
-          TOOLCHAIN="$ANDROID_HOME/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          TOOLCHAIN="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin"
           CACHE_VALID=false
           if [[ "$SEVENZIP_CACHE_HIT" == "true" && -s "$LIB" ]]; then
             HEADER="$("$TOOLCHAIN/llvm-readelf" -h "$LIB")"
@@ -63,16 +76,28 @@ jobs:
             chmod +x ./tools/7zip-native/build-arm64.sh
             ./tools/7zip-native/build-arm64.sh
           fi
+
+      - name: Save verified 7-Zip ARM64 engine cache
+        if: always() && steps.sevenzip-build.outcome == 'success' && steps.sevenzip-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            _source_unpacked/app/src/main/jniLibs/arm64-v8a/libvideostego_7zip.so
+            _source_unpacked/app/src/main/jniLibs/arm64-v8a/libc++_shared.so
+          key: linux-7zip-26.06-ndk27.2-${{ hashFiles('_source_unpacked/tools/7zip-native/**') }}
+
       - name: Rebuild bundled Zip4j AES engine
         working-directory: _source_unpacked
         run: |
           chmod +x ./tools/zip4j-aes-patch/rebuild.sh
           ./tools/zip4j-aes-patch/rebuild.sh
+
       - name: Build debug APK, run JVM tests and Android lint
         working-directory: _source_unpacked
         run: |
           chmod +x ./gradlew
           ./gradlew --no-daemon --stacktrace --continue :app:assembleDebug :app:testDebugUnitTest :app:lintDebug
+
       - name: Refresh source SHA-256 manifest after generated engine updates
         if: success()
         working-directory: _source_unpacked
@@ -82,13 +107,15 @@ jobs:
             ! -path './.gradle/*' \
             ! -path './build/*' \
             ! -name 'SOURCE_SHA256SUMS.txt' \
-            -printf '%P\\0' | sort -z | xargs -0 -r sha256sum > SOURCE_SHA256SUMS.txt
+            -print0 | sort -z | xargs -0 -r sha256sum | sed 's#  \\./#  #' > SOURCE_SHA256SUMS.txt
+
       - name: Package complete source ZIP
         if: success()
         working-directory: _source_unpacked
         run: |
           zip -qr "$RUNNER_TEMP/VideoStego_完整源码.zip" . \
             -x "./app/build/*" "./app/build/**" "./.gradle/*" "./.gradle/**"
+
       - name: Upload complete source ZIP
         if: success()
         uses: actions/upload-artifact@v4
@@ -96,6 +123,7 @@ jobs:
           name: VideoStego-complete-source
           path: ${{ runner.temp }}/VideoStego_完整源码.zip
           if-no-files-found: error
+
       - name: Upload JVM test and lint reports
         if: always()
         uses: actions/upload-artifact@v4
@@ -106,6 +134,7 @@ jobs:
             _source_unpacked/app/build/reports/tests/testDebugUnitTest/**
             _source_unpacked/app/build/reports/lint-results-debug.*
           if-no-files-found: warn
+
       - name: Upload debug APK
         if: success()
         uses: actions/upload-artifact@v4
@@ -113,3 +142,22 @@ jobs:
           name: VideoStego-debug-apk
           path: _source_unpacked/app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
+
+      - name: Publish verified source ZIP and matching source tree to codex/source-unpack
+        if: success()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp "$RUNNER_TEMP/VideoStego_完整源码.zip" "归档优化整合源码-1.zip"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add "归档优化整合源码-1.zip" _source_unpacked
+          if git diff --cached --quiet; then
+            echo "Source ZIP and unpacked tree are already current"
+            exit 0
+          fi
+          git commit -m "Publish verified complete source archive"
+          git push origin HEAD:codex/source-unpack
+          gh api --method POST "repos/$GITHUB_REPOSITORY/actions/workflows/unpack-source.yml/dispatches" \
+            -f ref="$GITHUB_REF_NAME" \
+            -f inputs[skip_android_dispatch]=true
