@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 WORK="${RUNNER_TEMP:-/tmp}/videostego-7zip-26.06"
 SOURCE_URL="https://github.com/ip7z/7zip/archive/refs/tags/26.06.tar.gz"
 SOURCE_ARCHIVE="$WORK/7zip-26.06.tar.gz"
