@@ -35,12 +35,12 @@ internal object TarArchiveCatalog {
         decoded.use { stream ->
             // Keep the codec open after the TAR end marker so its footer/checksum is
             // consumed and validated before the browser reports a successful listing.
+            var expandedBytes = 0L
             val nonClosing = object : FilterInputStream(stream) {
                 override fun close() {}
             }
             TarArchiveInputStream(nonClosing).use { tar ->
                 val buffer = ByteArray(safeBufferSize)
-                var expandedBytes = 0L
                 var entry = tar.nextTarEntry
                 while (entry != null) {
                     checkCancelled(isCancelled)
