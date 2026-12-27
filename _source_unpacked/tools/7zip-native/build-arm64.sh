@@ -22,14 +22,12 @@ grep -q 'MY_VER_MAJOR 26' "$SOURCE_DIR/C/7zVersion.h"
 grep -q 'MY_VER_MINOR 6' "$SOURCE_DIR/C/7zVersion.h"
 
 # Build the upstream standalone 7zz engine for Android arm64-v8a.
-# This is a native executable, deliberately kept separate from JNI integration:
-# the next integration change will add the app-owned process/stream adapter.
+# This is a native executable, deliberately kept separate from JNI integration.
 make --directory="$SOURCE_DIR/CPP/7zip/Bundles/Alone2" \
   --file=makefile.gcc --jobs="${BUILD_JOBS:-2}" \
   CC="$CC" CXX="$CXX" \
   MY_ARCH="-march=armv8-a" \
   CFLAGS_BASE2="-DANDROID -D_FILE_OFFSET_BITS=64" \
-  CXXFLAGS_EXTRA="-static-libstdc++" \
   LIB2="-ldl" \
   DISABLE_RAR=1 DISABLE_RAR_COMPRESS=1
 
