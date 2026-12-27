@@ -42,7 +42,7 @@ PY
 
 make --directory="$BUNDLE" --file=makefile.gcc \
   --jobs="${BUILD_JOBS:-2}" \
-  O=_o_jni PROG=libvideostego_7zip.so DEF_FILE=android-jni.def \
+  O=_o_jni PROG=libvideostego_7zip DEF_FILE=android-jni.def \
   CC="$CC" CXX="$CXX" \
   MY_ARCH="-march=armv8-a" \
   CFLAGS_BASE2="-DANDROID -D_FILE_OFFSET_BITS=64" \
