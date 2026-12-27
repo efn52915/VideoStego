@@ -6,6 +6,7 @@
 
 #include <atomic>
 #include <cerrno>
+#include <limits.h>
 #include <cstdio>
 #include <cstring>
 #include <mutex>
@@ -36,8 +37,9 @@ void emitLine(JNIEnv *env, jobject callback, jmethodID method, const std::string
 extern "C" JNIEXPORT jint JNICALL
 Java_com_example_videostego_archive_NativeSevenZipBridge_nativeRun(
     JNIEnv *env, jobject,
-    jobjectArray javaArgs, jobject cancelCallback, jobject outputCallback) {
-    if (!javaArgs || !cancelCallback || !outputCallback) return -1;
+    jobjectArray javaArgs, jstring javaWorkingDirectory,
+    jobject cancelCallback, jobject outputCallback) {
+    if (!javaArgs || !javaWorkingDirectory || !cancelCallback || !outputCallback) return -1;
 
     jclass cancelClass = env->GetObjectClass(cancelCallback);
     jmethodID cancelMethod = env->GetMethodID(cancelClass, "isCancelled", "()Z");
@@ -64,13 +66,22 @@ Java_com_example_videostego_archive_NativeSevenZipBridge_nativeRun(
     argv.reserve(storage.size());
     for (auto &arg : storage) argv.push_back(const_cast<char *>(arg.c_str()));
 
+    const char *workingUtf = env->GetStringUTFChars(javaWorkingDirectory, nullptr);
+    if (!workingUtf) return -1;
+    const std::string workingDirectory(workingUtf);
+    env->ReleaseStringUTFChars(javaWorkingDirectory, workingUtf);
+
     std::lock_guard<std::mutex> lock(g_engineMutex);
+    char previousDirectory[PATH_MAX];
+    if (!getcwd(previousDirectory, sizeof(previousDirectory))) return -1;
+    if (chdir(workingDirectory.c_str()) != 0) return -1;
     int pipeFd[2];
-    if (pipe(pipeFd) != 0) return -1;
+    if (pipe(pipeFd) != 0) { chdir(previousDirectory); return -1; }
     FILE *pipeStream = fdopen(pipeFd[1], "w");
     if (!pipeStream) {
         close(pipeFd[0]);
         close(pipeFd[1]);
+        chdir(previousDirectory);
         return -1;
     }
     setvbuf(pipeStream, nullptr, _IONBF, 0);
@@ -141,6 +152,7 @@ Java_com_example_videostego_archive_NativeSevenZipBridge_nativeRun(
     g_StdStream = savedStdStream;
     g_ErrStream = savedErrStream;
     NConsoleClose::g_BreakCounter = 0;
+    chdir(previousDirectory);
 
     env->DeleteLocalRef(cancelClass);
     env->DeleteLocalRef(outputClass);
