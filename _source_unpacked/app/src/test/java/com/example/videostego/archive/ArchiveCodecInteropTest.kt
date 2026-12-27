@@ -18,8 +18,10 @@ import org.junit.Test
 class ArchiveCodecInteropTest {
     @Test
     fun applicationAndIndependentToolsExchangeZipAesSevenZipAndTarFamilyArchives() {
-        val sevenZip = listOf("7zz", "7z").firstOrNull(::commandAvailable)
-        assumeTrue("7-Zip CLI is required for archive interoperability tests", sevenZip != null)
+        val sevenZip = listOf("7zz", "7z").firstOrNull(::commandAvailable) ?: run {
+            assumeTrue("7-Zip CLI is required for archive interoperability tests", false)
+            return
+        }
         assumeTrue("GNU tar is required for archive interoperability tests", commandAvailable("tar"))
 
         val root = createTestTempDir("archive-codec-interop-")
@@ -41,7 +43,7 @@ class ArchiveCodecInteropTest {
             // App -> independent 7-Zip: ordinary ZIP, WinZip AES-256 ZIP and 7Z.
             val appZip = File(root, "app.zip")
             Zip4jArchiveCreator.create(appZip, listOf(source), 1, null)
-            assertExternalSevenZipExtracts(sevenZip!!, appZip, File(root, "external-app-zip"), null, expected, source.name)
+            assertExternalSevenZipExtracts(sevenZip, appZip, File(root, "external-app-zip"), null, expected, source.name)
 
             val appAesZip = File(root, "app-aes.zip")
             Zip4jArchiveCreator.create(appAesZip, listOf(source), 1, password.toCharArray())
@@ -114,8 +116,10 @@ class ArchiveCodecInteropTest {
 
     @Test
     fun syntheticZip64EndRecordsAreAcceptedByApplicationAndIndependentSevenZip() {
-        val sevenZip = listOf("7zz", "7z").firstOrNull(::commandAvailable)
-        assumeTrue("7-Zip CLI is required for ZIP64 interoperability test", sevenZip != null)
+        val sevenZip = listOf("7zz", "7z").firstOrNull(::commandAvailable) ?: run {
+            assumeTrue("7-Zip CLI is required for ZIP64 interoperability test", false)
+            return
+        }
         val root = createTestTempDir("zip64-interop-")
         try {
             val source = File(root, "zip64.txt").apply { writeText("ZIP64 end-record interoperability") }
@@ -129,7 +133,7 @@ class ArchiveCodecInteropTest {
             Zip4jArchiveReader.extract(archive, appOutput, null)
             assertEquals(source.readText(), File(appOutput, source.name).readText())
 
-            runCommand(listOf(sevenZip!!, "t", archive.absolutePath), root)
+            runCommand(listOf(sevenZip, "t", archive.absolutePath), root)
             val externalOutput = File(root, "external-output").apply { mkdirs() }
             runCommand(listOf(sevenZip, "x", "-y", "-o${externalOutput.absolutePath}", archive.absolutePath), root)
             assertEquals(source.readText(), File(externalOutput, source.name).readText())
