@@ -17,7 +17,7 @@
 #include "../../../Common/StdOutStream.h"
 #include "../../../7zip/UI/Console/ConsoleClose.h"
 
-extern int SevenZipMainEntry(int numArgs, char *args[]);
+extern int Main2(int numArgs, char *args[]);
 extern CStdOutStream *g_StdStream;
 extern CStdOutStream *g_ErrStream;
 
@@ -97,9 +97,12 @@ Java_com_example_videostego_archive_NativeSevenZipBridge_nativeRun(
     NConsoleClose::g_BreakCounter = 0;
 
     std::atomic<int> result{-1};
+    std::atomic<bool> signalHandlerReady{false};
     std::thread engine([&]() {
         try {
-            result.store(SevenZipMainEntry(static_cast<int>(argv.size()), argv.data()));
+            NConsoleClose::CCtrlHandlerSetter signalHandler;
+            signalHandlerReady.store(true);
+            result.store(Main2(static_cast<int>(argv.size()), argv.data()));
         } catch (...) {
             result.store(2);
         }
@@ -131,7 +134,7 @@ Java_com_example_videostego_archive_NativeSevenZipBridge_nativeRun(
                 }
             }
         }
-        if (!cancellationSent) {
+        if (!cancellationSent && signalHandlerReady.load()) {
             const jboolean cancelled = env->CallBooleanMethod(cancelCallback, cancelMethod);
             if (env->ExceptionCheck()) {
                 env->ExceptionClear();
