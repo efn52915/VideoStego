@@ -336,25 +336,77 @@ class DiagnosticsActivity : Activity() {
 
     private fun createEventCard(): TextView = TextView(this).apply {
         textSize = 12f
-        typeface = Typeface.MONOSPACE
+        typeface = Typeface.create("sans-serif", Typeface.NORMAL)
+        setLineSpacing(dp(2).toFloat(), 1f)
         setTextColor(ink)
         setPadding(dp(12), dp(12), dp(12), dp(12))
-        setBackgroundColor(card)
+        background = android.graphics.drawable.GradientDrawable().apply {
+            setColor(card); cornerRadius = dp(14).toFloat(); setStroke(dp(1), palette.divider)
+        }
         isClickable = true
         isFocusable = true
         setOnClickListener { view ->
             val entry = view.tag as? DiagnosticEventRecord ?: return@setOnClickListener
-            android.app.AlertDialog.Builder(this@DiagnosticsActivity)
-                .setTitle("诊断事件详情")
-                .setMessage(entry.raw.trim())
-                .setPositiveButton("关闭", null)
-                .setNeutralButton("复制此事件") { _, _ ->
-                    val clipboard = getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager
-                    clipboard.setPrimaryClip(android.content.ClipData.newPlainText("诊断事件", entry.raw.trim()))
-                    Toast.makeText(this@DiagnosticsActivity, "事件已复制", Toast.LENGTH_SHORT).show()
-                }
-                .show().also { com.example.videostego.ui.fm.FmDialogFactory.applyTheme(it, this@DiagnosticsActivity) }
+                showEventDetail(entry)
         }
+    }
+
+    /** Full-screen, selectable event inspector. Copy only the selected record or its stack. */
+    private fun showEventDetail(entry: DiagnosticEventRecord) {
+        val dialog = android.app.Dialog(this, android.R.style.Theme_Material_NoActionBar)
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(bg)
+            setPadding(dp(16), dp(16), dp(16), dp(12))
+        }
+        val heading = TextView(this).apply {
+            text = "事件详情 · " + diagnosticCategoryLabel(entry.category)
+            textSize = 22f; setTextColor(ink); setTypeface(null, Typeface.BOLD)
+        }
+        root.addView(heading)
+        val meta = TextView(this).apply {
+            text = listOf(entry.time, entry.severity, entry.event, entry.taskId)
+                .filter { it.isNotBlank() }.joinToString("  ·  ")
+            textSize = 13f; setTextColor(muted); setPadding(0, dp(8), 0, dp(12))
+            setTextIsSelectable(true)
+        }
+        root.addView(meta)
+        val body = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        fun section(title: String, value: String) {
+            if (value.isBlank()) return
+            body.addView(TextView(this).apply {
+                text = title; textSize = 14f; setTextColor(accent)
+                setTypeface(null, Typeface.BOLD); setPadding(dp(12), dp(12), dp(12), dp(4))
+            })
+            body.addView(TextView(this).apply {
+                text = value; textSize = 13f; setTextColor(ink); typeface = Typeface.MONOSPACE
+                setTextIsSelectable(true); setPadding(dp(12), dp(4), dp(12), dp(12))
+                setBackgroundColor(card)
+            })
+        }
+        fun field(name: String) = DiagnosticEventFields.value(entry.raw, name)
+        section("故障分类", entry.faultClass)
+        section("可能原因（自动推断）", field("rootCauseCandidate"))
+        section("处理建议", field("repairSuggestion"))
+        section("性能与任务", listOf("taskId", "operation", "taskPhase", "taskStatus")
+            .mapNotNull { key -> field(key).takeIf { it.isNotBlank() }?.let { "$key=$it" } }
+            .joinToString("\n"))
+        section("完整原始记录（已脱敏）", entry.raw.trim())
+        root.addView(ScrollView(this).apply { addView(body) }, LinearLayout.LayoutParams(-1, 0, 1f))
+        val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        fun copy(label: String, value: String) {
+            val clipboard = getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager
+            clipboard.setPrimaryClip(android.content.ClipData.newPlainText(label, value))
+            Toast.makeText(this, "已复制", Toast.LENGTH_SHORT).show()
+        }
+        actions.addView(action("复制记录") { copy("诊断记录", entry.raw.trim()) }, LinearLayout.LayoutParams(0, dp(48), 1f))
+        val stack = entry.raw.substringAfter("stackTrace=\\n", "")
+        if (stack.isNotBlank()) actions.addView(action("复制堆栈") { copy("异常堆栈", stack.trim()) }, LinearLayout.LayoutParams(0, dp(48), 1f))
+        actions.addView(action("关闭") { dialog.dismiss() }, LinearLayout.LayoutParams(0, dp(48), 1f))
+        root.addView(actions)
+        dialog.setContentView(root)
+        dialog.show()
+        dialog.window?.setLayout(-1, -1)
     }
 
     private fun diagnosticCategoryLabel(raw: String): String {
