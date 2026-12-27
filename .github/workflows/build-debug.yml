@@ -361,6 +361,36 @@ jobs:
                       root.deleteRecursively()
                   }
               }
+
+              @Test
+              fun cancellationInterruptsNativeSevenZipCompression() {
+                  val context = InstrumentationRegistry.getInstrumentation().targetContext
+                  assumeTrue("This native cancellation test requires an ARM64 Android device", Build.SUPPORTED_ABIS.contains("arm64-v8a"))
+                  assertTrue("APK must contain libvideostego_7zip.so", NativeSevenZipBridge.isAvailable(context))
+                  val root = File(context.cacheDir, "native-7zip-cancel-" + System.nanoTime()).apply { mkdirs() }
+                  try {
+                      val source = File(root, "cancel-input.bin")
+                      val random = java.util.Random(713_529L)
+                      val buffer = ByteArray(512 * 1024)
+                      source.outputStream().buffered().use { output ->
+                          repeat(64) {
+                              random.nextBytes(buffer)
+                              output.write(buffer)
+                          }
+                      }
+                      val archive = File(root, "cancelled.7z")
+                      val cancelAt = System.nanoTime() + 250_000_000L
+                      val failure = runCatching {
+                          NativeSevenZipRunner.create(
+                              context, listOf(source), archive, source.length(), 2, false, 1,
+                              { System.nanoTime() >= cancelAt }, { _, _, _, _ -> }
+                          )
+                      }.exceptionOrNull()
+                      assertTrue("Native 7-Zip cancellation did not return InterruptedException: $failure", failure is InterruptedException)
+                  } finally {
+                      root.deleteRecursively()
+                  }
+              }
           }
           '''
           device_path = Path("app/src/androidTest/java/com/example/videostego/archive/NativeSevenZipDeviceSmokeTest.kt")
