@@ -54,7 +54,9 @@ internal object ArchiveSpeedBenchmark {
         val cancelled = AtomicBoolean(false)
         val dialog = ProgressDialog(activity).apply {
             setTitle("归档速度测试"); setMessage("正在准备…")
-            setProgressStyle(ProgressDialog.STYLE_SPINNER); setCancelable(true); show()
+            setProgressStyle(ProgressDialog.STYLE_SPINNER)
+            setMessage("可取消；正在进行的单项操作结束后停止")
+            setCancelable(true); show()
             setOnCancelListener { cancelled.set(true) }
         }
         Thread({
@@ -115,8 +117,9 @@ internal object ArchiveSpeedBenchmark {
         }
         val parent = context.cacheDir.canonicalFile
         val requiredBytes = sizeBytes * 3L + 512L * 1024 * 1024
+        val requiredGb = (requiredBytes + 1024L * 1024 * 1024 - 1L) / (1024L * 1024 * 1024)
         check(parent.usableSpace >= requiredBytes) {
-            "可用空间不足。当前档位至少需要约 ${requiredBytes / (1024L * 1024 * 1024)}GB 可用空间，请清理空间或选择较小档位。"
+            "可用空间不足。当前档位至少需要约 ${requiredGb}GB 可用空间，请清理空间或选择较小档位。"
         }
         val root = File(parent, "archive-speed-${System.nanoTime()}")
         check(root.mkdirs()) { "无法创建临时测试目录" }
