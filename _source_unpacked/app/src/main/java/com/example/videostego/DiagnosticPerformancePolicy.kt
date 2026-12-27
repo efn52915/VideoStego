@@ -26,6 +26,21 @@ internal object DiagnosticPerformancePolicy {
             .toInt().coerceAtLeast(0)
     }
 
+    /** Stable line-oriented fields so the diagnostics index can display throughput metrics. */
+    fun archiveTaskMetrics(elapsedMs: Long, bytes: Long, entryCount: Int): String {
+        val safeElapsed = elapsedMs.coerceAtLeast(1L)
+        val safeBytes = bytes.coerceAtLeast(0L)
+        val safeEntries = entryCount.coerceAtLeast(0)
+        val throughput = (safeBytes.toDouble() * 1000.0 / safeElapsed.toDouble()).toLong()
+        return buildString {
+            append("performanceKind=archiveTask\\n")
+            append("elapsedMs=").append(safeElapsed).append('\\n')
+            append("bytes=").append(safeBytes).append('\\n')
+            append("entries=").append(safeEntries).append('\\n')
+            append("averageBytesPerSecond=").append(throughput)
+        }
+    }
+
     fun severity(lowSystemMemory: Boolean, availableInternalBytes: Long): String = when {
         lowSystemMemory -> "ERROR"
         availableInternalBytes in 0 until ERROR_STORAGE_BYTES -> "ERROR"

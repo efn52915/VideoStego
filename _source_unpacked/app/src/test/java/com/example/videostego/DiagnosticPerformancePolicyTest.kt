@@ -21,6 +21,24 @@ class DiagnosticPerformancePolicyTest {
         assertEquals(0, DiagnosticPerformancePolicy.cpuSingleCorePercent(100L, 0L))
     }
 
+    @Test fun archiveTaskMetricsRemainIndividuallySearchable() {
+        val detail = DiagnosticPerformancePolicy.archiveTaskMetrics(
+            elapsedMs = 2_000L,
+            bytes = 10_000L,
+            entryCount = 4
+        )
+        assertEquals("archiveTask", DiagnosticEventFields.value(detail, "performanceKind"))
+        assertEquals("2000", DiagnosticEventFields.value(detail, "elapsedMs"))
+        assertEquals("10000", DiagnosticEventFields.value(detail, "bytes"))
+        assertEquals("4", DiagnosticEventFields.value(detail, "entries"))
+        assertEquals("5000", DiagnosticEventFields.value(detail, "averageBytesPerSecond"))
+
+        val safe = DiagnosticPerformancePolicy.archiveTaskMetrics(-5L, -10L, -2)
+        assertEquals("1", DiagnosticEventFields.value(safe, "elapsedMs"))
+        assertEquals("0", DiagnosticEventFields.value(safe, "bytes"))
+        assertEquals("0", DiagnosticEventFields.value(safe, "entries"))
+    }
+
     @Test fun classifiesMemoryAndStoragePressure() {
         assertEquals("ERROR", DiagnosticPerformancePolicy.severity(true, 2_000_000_000L))
         assertEquals("ERROR", DiagnosticPerformancePolicy.severity(false, 64L * 1024L * 1024L))
