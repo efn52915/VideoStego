@@ -18,7 +18,7 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class ArchiveSpeedBenchmarkDeviceTest {
     private data class Sample(val createMs: Long, val extractMs: Long, val archiveBytes: Long)
-    private data class Result(val format: String, val samples: List<Sample>, val peakPssKb: Int)
+    private data class Result(val format: String, val samples: List<Sample>, val peakPssKb: Long)
 
     private fun sha256(file: File): String {
         val digest = MessageDigest.getInstance("SHA-256")
@@ -74,7 +74,7 @@ class ArchiveSpeedBenchmarkDeviceTest {
             val results = mutableListOf<Result>()
 
             fun benchmark(format: String, archive: File, create: () -> Unit, extract: (File) -> Unit) {
-                val peakPss = AtomicInteger(Debug.getPss())
+                val peakPss = java.util.concurrent.atomic.AtomicLong(Debug.getPss())
                 val sampling = AtomicBoolean(true)
                 val sampler = Thread({
                     while (sampling.get()) {
