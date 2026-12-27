@@ -626,13 +626,22 @@ internal object Zip4jArchiveReader {
         // Filename decoding is determined from central-directory metadata. Do not pass
         // a task password into repeated probes: encrypted payloads are not read here, and
         // Zip4j can retain the provided array for later lazy decryption.
-        ZipFilenameCharsetPolicy.candidates.forEach { candidate ->
+        for (candidate in ZipFilenameCharsetPolicy.candidates) {
             var probe: ZipFile? = null
             try {
                 val zip = ZipFile(archive)
                     .apply { setCharset(Charset.forName(candidate)) }.also { probe = it }
                 if (isValidArchive(zip)) {
-                    val score = ZipFilenameCharsetPolicy.score(zip.fileHeaders.asSequence().map { it.fileName }.asIterable())
+                    val headers = zip.fileHeaders
+                    // ASCII names decode identically in every supported candidate. Avoid
+                    // reparsing the entire central directory for each remaining charset.
+                    if (candidate == "UTF-8" && headers.all { header ->
+                            header.fileName.all { it.code < 128 }
+                        }) {
+                        bestName = candidate
+                        break
+                    }
+                    val score = ZipFilenameCharsetPolicy.score(headers.asSequence().map { it.fileName }.asIterable())
                     if (score > bestScore) { bestScore = score; bestName = candidate }
                 }
             } catch (_: Exception) {
