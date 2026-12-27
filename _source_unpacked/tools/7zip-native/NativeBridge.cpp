@@ -13,8 +13,8 @@
 #include <thread>
 #include <vector>
 
-#include "../../../7zip-26.06/CPP/Common/StdOutStream.h"
-#include "../../../7zip-26.06/CPP/7zip/UI/Console/ConsoleClose.h"
+#include "../../../Common/StdOutStream.h"
+#include "../../../7zip/UI/Console/ConsoleClose.h"
 
 extern int SevenZipMainEntry(int numArgs, char *args[]);
 extern CStdOutStream *g_StdStream;
