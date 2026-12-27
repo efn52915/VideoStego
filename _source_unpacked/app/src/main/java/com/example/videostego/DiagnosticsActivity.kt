@@ -36,6 +36,7 @@ class DiagnosticsActivity : Activity() {
     private var refreshGeneration = 0
     private var cachedStorageBytes = 0L
     private var cachedRetentionMb = 2
+    private var snapshotComplete = true
     // Refresh is a latest-state operation: while one snapshot is being read, keep at most
     // one pending refresh and replace that pending request when the user refreshes again.
     // Exports and clear operations stay on their own FIFO executor so they are never dropped.
@@ -223,6 +224,7 @@ class DiagnosticsActivity : Activity() {
             )
             val storageBytes = DiagnosticCenter.totalStoredBytes(applicationContext)
             val retentionMb = DiagnosticCenter.retentionLimitMb(applicationContext)
+            val completeSnapshot = snapshot != null
             val activeText: String
             val rotatedText: String
             if (snapshot != null) {
@@ -252,6 +254,7 @@ class DiagnosticsActivity : Activity() {
                 rotatedErrorCount = rotatedErrors
                 cachedStorageBytes = storageBytes
                 cachedRetentionMb = retentionMb
+                snapshotComplete = completeSnapshot
                 updateAutoCaptureButton()
                 render()
             }
@@ -285,7 +288,21 @@ class DiagnosticsActivity : Activity() {
         val entries = indexedEntries
         val stats = indexedSummary
         val totalLogKb = cachedStorageBytes / 1024
-        summary.text = "共 ${entries.size} 条记录    崩溃 ${stats.crashes}    错误 ${stats.errors}    警告 ${stats.warnings}    重复故障 ${stats.duplicateFaults}\n当前错误 $activeErrorCount / 上轮错误 $rotatedErrorCount    任务事件 ${stats.taskEvents} / ${stats.distinctTasks} 个任务\n诊断总占用 ${totalLogKb} KB / 主日志上限 ${cachedRetentionMb} MB\n${DiagnosticCenter.healthSummary()}"
+        val latestPerformance = entries.lastOrNull { it.event == "运行性能快照" }
+        val performanceSummary = latestPerformance?.let {
+            val pss = DiagnosticEventFields.value(it.raw, "processPssKb").ifBlank { "—" }
+            val heap = DiagnosticEventFields.value(it.raw, "javaHeapUsagePercent").ifBlank { "—" }
+            val cpu = DiagnosticEventFields.value(it.raw, "cpuSingleCorePercent").ifBlank { "—" }
+            val free = DiagnosticEventFields.value(it.raw, "appInternalAvailableBytes").toLongOrNull()
+                ?.let { bytes -> String.format(Locale.ROOT, "%.0f", bytes / (1024.0 * 1024.0)) } ?: "—"
+            "最近性能采样：PSS ${pss} KB · Java 堆 ${heap}% · CPU ${cpu}% · 内部可用 ${free} MB"
+        } ?: "最近性能采样：暂无（应用前台运行约 1 分钟后自动采集）"
+        val snapshotLabel = if (snapshotComplete) {
+            "快照状态：完整（主日志、轮转日志与任务日志）"
+        } else {
+            "快照状态：临时只读视图（日志写入队列未能及时排空，最新事件可能尚未落盘）"
+        }
+        summary.text = "共 ${entries.size} 条记录    崩溃 ${stats.crashes}    错误 ${stats.errors}    警告 ${stats.warnings}    重复故障 ${stats.duplicateFaults}\\n当前错误 ${activeErrorCount} / 上轮错误 ${rotatedErrorCount}    任务事件 ${stats.taskEvents} / ${stats.distinctTasks} 个任务\\n诊断总占用 ${totalLogKb} KB / 主日志上限 ${cachedRetentionMb} MB\\n${snapshotLabel}\\n${performanceSummary}\\n${DiagnosticCenter.healthSummary()}"
         val query = search.text?.toString()?.trim().orEmpty()
         val taskIdQuery = taskIdFilter.text?.toString()?.trim().orEmpty()
         val operationQuery = operationFilter.text?.toString()?.trim().orEmpty()
@@ -369,7 +386,26 @@ class DiagnosticsActivity : Activity() {
             item("${records.size} 次 · ${latest.faultClass.ifBlank { diagnosticCategoryLabel(latest.category) }}\n${latest.event}\n${cause.ifBlank { "无自动原因记录" }}\n点击查看最近一次") { showEventDetail(latest) }
         }
         if (groups.size > 50) item("仅显示前 50 类；其余可在日志搜索中查看。")
-        heading("性能事件")
+        heading("运行性能监控")
+        val latestSample = entries.lastOrNull { it.event == "运行性能快照" }
+        if (latestSample == null) {
+            item("尚无周期性能样本。应用处于前台运行期间约每分钟自动记录一次；系统内存压力和主线程卡顿会单独记录。")
+        } else {
+            fun metric(key: String, suffix: String = ""): String {
+                val value = DiagnosticEventFields.value(latestSample.raw, key)
+                return if (value.isBlank()) "—" else value + suffix
+            }
+            item(
+                "最近采样：${latestSample.time}\\n" +
+                    "进程 PSS：${metric("processPssKb", " KB")}\\n" +
+                    "Java 堆：${metric("javaHeapUsedBytes", " B")} / ${metric("javaHeapMaxBytes", " B")}（${metric("javaHeapUsagePercent", "%")}）\\n" +
+                    "Native 堆：${metric("nativeHeapAllocatedBytes", " B")}\\n" +
+                    "系统可用内存：${metric("systemAvailableMemoryBytes", " B")}\\n" +
+                    "应用私有空间可用：${metric("appInternalAvailableBytes", " B")}\\n" +
+                    "单核等效 CPU：${metric("cpuSingleCorePercent", "%")} · Java 线程估算：${metric("activeJavaThreadsEstimate")}"
+            ) { showEventDetail(latestSample) }
+        }
+        heading("性能事件与异常")
         val perf = entries.filter { diagnosticCategoryLabel(it.category) == "性能" }.asReversed()
         if (perf.isEmpty()) item("当前快照无性能事件。")
         for (e in perf.take(20)) item("${e.time} · ${e.event}\n点击查看性能详情") { showEventDetail(e) }
@@ -460,6 +496,15 @@ class DiagnosticsActivity : Activity() {
         section("性能与任务", listOf("taskId", "operation", "taskPhase", "taskStatus")
             .mapNotNull { key -> field(key).takeIf { it.isNotBlank() }?.let { "$key=$it" } }
             .joinToString("\n"))
+        section("性能指标", listOf(
+            "elapsedMs", "bytes", "entries", "averageBytesPerSecond",
+            "processPssKb", "javaHeapUsedBytes", "javaHeapMaxBytes", "javaHeapUsagePercent",
+            "nativeHeapAllocatedBytes", "systemAvailableMemoryBytes", "systemMemoryThresholdBytes",
+            "appInternalAvailableBytes", "appInternalTotalBytes", "processCpuTimeMs",
+            "cpuSingleCorePercent", "activeJavaThreadsEstimate", "heartbeatDelayMs"
+        ).mapNotNull { key ->
+            field(key).takeIf { it.isNotBlank() }?.let { "$key=$it" }
+        }.joinToString("\n"))
         section("完整原始记录（已脱敏）", entry.raw.trim())
         root.addView(ScrollView(this).apply { addView(body) }, LinearLayout.LayoutParams(-1, 0, 1f))
         val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
