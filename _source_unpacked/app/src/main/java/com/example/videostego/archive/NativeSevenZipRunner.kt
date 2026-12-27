@@ -12,10 +12,10 @@ internal object NativeSevenZipRunner {
         splitSizeBytes: Long?,
         method: SevenZMethod
     ): Boolean {
-        if (!NativeSevenZipBridge.isAvailable) return false
         if ((password != null && password.isNotEmpty()) || splitSizeBytes != null || sources.isEmpty()) return false
         if (method != SevenZMethod.LZMA2) return false
         if (sources.any { it.name.isBlank() || it.name == "." || it.name == ".." || it.name.contains('\\') }) return false
+        if (!NativeSevenZipBridge.isAvailable) return false
         val parent = runCatching { sources.first().canonicalFile.parentFile }.getOrNull() ?: return false
         return runCatching { sources.all { it.canonicalFile.parentFile == parent } }.getOrDefault(false)
     }
