@@ -71,4 +71,45 @@ internal object NativeSevenZipRunner {
         if (!output.isFile || output.length() <= 0L) throw IOException("原生 7Z 未生成有效归档")
         onProgress("原生多线程压缩完成", totalBytes, totalBytes, output.name)
     }
+    @Throws(IOException::class, InterruptedException::class)
+    fun extract(
+        archive: File,
+        destination: File,
+        totalBytes: Long,
+        entryCount: Int,
+        isCancelled: () -> Boolean,
+        onProgress: (Int, Long, String) -> Unit
+    ) {
+        val workingDirectory = archive.canonicalFile.parentFile
+            ?: throw IOException("原生 7Z 解压工作目录无效")
+        val args = arrayOf(
+            "videostego-7zip", "x", "-y", "-mmt=on", "-bsp1", "-bso1",
+            "-o${destination.absolutePath}", archive.absolutePath
+        )
+        val recentOutput = ArrayDeque<String>()
+        val exitCode = NativeSevenZipBridge.nativeRun(
+            args,
+            workingDirectory.absolutePath,
+            NativeSevenZipCancel { isCancelled() },
+            NativeSevenZipOutput { line ->
+                if (recentOutput.size >= 8) recentOutput.removeFirst()
+                recentOutput.addLast(line.take(512))
+                val percent = Regex("(?:^|\\s)(\\d{1,3})%").find(line)
+                    ?.groupValues?.getOrNull(1)?.toIntOrNull()
+                if (percent != null) {
+                    val bounded = percent.coerceIn(0, 99)
+                    val bytes = if (totalBytes > 0L) totalBytes * bounded / 100L else 0L
+                    val entries = (entryCount.toLong() * bounded / 100L).toInt()
+                    onProgress(entries, bytes, archive.name)
+                }
+            }
+        )
+        if (isCancelled() || exitCode == 255) throw InterruptedException("7Z 原生解压已取消")
+        if (exitCode != 0) {
+            throw IOException("原生 7Z 解压失败，退出码=$exitCode" +
+                if (recentOutput.isEmpty()) "" else "：" + recentOutput.joinToString(" | "))
+        }
+        onProgress(entryCount, totalBytes, archive.name)
+    }
+
 }
