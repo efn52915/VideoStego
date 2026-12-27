@@ -75,16 +75,13 @@ internal object ArchiveReadPipeline {
     ): Long {
         val permitTransferred = AtomicBoolean(false)
         try {
-            // Cancellation may be signalled by the task token without interrupting
-            // this thread. Do not wait indefinitely behind another pipeline.
-            while (true) {
-                checkCancelled()
-                if (pipelinePermit.tryAcquire(100, TimeUnit.MILLISECONDS)) break
-            }
-        } catch (error: Throwable) {
-            // InputStream overloads transfer ownership before acquiring the permit.
+            pipelinePermit.acquire()
+        } catch (interrupted: InterruptedException) {
+            // InputStream overloads already transferred ownership to this pipeline.
+            // If waiting for the global memory permit is cancelled, close that stream
+            // even though the producer thread was never started.
             runCatching(closeInput)
-            throw error
+            throw interrupted
         }
         try {
             return copyWithPermit(

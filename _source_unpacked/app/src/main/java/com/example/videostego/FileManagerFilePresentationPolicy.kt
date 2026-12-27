@@ -4,18 +4,11 @@ import java.util.Locale
 
 /** Pure file-label and size rules shared by file-manager presentation surfaces. */
 internal object FileManagerFilePresentationPolicy {
-    private fun normalizedExtension(value: String): String {
-        val name = value.substringAfterLast('/').substringAfterLast('\\')
-        val dot = name.lastIndexOf('.')
-        return (if (dot >= 0 && dot < name.lastIndex) name.substring(dot + 1) else name)
-            .lowercase(Locale.ROOT)
-    }
-
     fun isImage(extension: String): Boolean =
-        normalizedExtension(extension) in FileManagerFileTypeIndex.IMAGE_FILE_EXTENSIONS
+        extension.lowercase(Locale.ROOT) in FileManagerFileTypeIndex.IMAGE_FILE_EXTENSIONS
 
     fun isVideo(extension: String): Boolean =
-        normalizedExtension(extension) in FileManagerFileTypeIndex.VIDEO_FILE_EXTENSIONS
+        extension.lowercase(Locale.ROOT) in FileManagerFileTypeIndex.VIDEO_FILE_EXTENSIONS
 
     fun fileKind(extension: String, isDirectory: Boolean, isArchive: Boolean): String {
         val ext = extension.lowercase(Locale.ROOT)

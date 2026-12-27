@@ -480,14 +480,11 @@ internal object Zip4jArchiveReader {
                     } catch (e: java.util.concurrent.CancellationException) {
                         runCatching { output.delete() }
                         throw e
-                    } catch (e: InterruptedIOException) {
-                        runCatching { output.delete() }
-                        throw e
                     } catch (e: Exception) {
                         runCatching { output.delete() }
                         failed += "${header.fileName}（${(e.message ?: "读取失败").take(80)}）"
                     }
-                    onProgress((((index + 1L) * 100L / files.size).toInt()).coerceIn(1, 100), header.fileName, bytes)
+                    onProgress(((index + 1) * 100 / files.size).coerceIn(1, 100), header.fileName, bytes)
                 }
                 if (recovered == 0) throw IOException("没有恢复出完整文件；失败条目：${failed.take(5).joinToString("、")}")
                 checkCancelled()
@@ -626,22 +623,13 @@ internal object Zip4jArchiveReader {
         // Filename decoding is determined from central-directory metadata. Do not pass
         // a task password into repeated probes: encrypted payloads are not read here, and
         // Zip4j can retain the provided array for later lazy decryption.
-        for (candidate in ZipFilenameCharsetPolicy.candidates) {
+        ZipFilenameCharsetPolicy.candidates.forEach { candidate ->
             var probe: ZipFile? = null
             try {
                 val zip = ZipFile(archive)
                     .apply { setCharset(Charset.forName(candidate)) }.also { probe = it }
                 if (isValidArchive(zip)) {
-                    val headers = zip.fileHeaders
-                    // ASCII names decode identically in every supported candidate. Avoid
-                    // reparsing the entire central directory for each remaining charset.
-                    if (candidate == "UTF-8" && headers.all { header ->
-                            header.fileName.all { it.code < 128 }
-                        }) {
-                        bestName = candidate
-                        break
-                    }
-                    val score = ZipFilenameCharsetPolicy.score(headers.asSequence().map { it.fileName }.asIterable())
+                    val score = ZipFilenameCharsetPolicy.score(zip.fileHeaders.asSequence().map { it.fileName }.asIterable())
                     if (score > bestScore) { bestScore = score; bestName = candidate }
                 }
             } catch (_: Exception) {

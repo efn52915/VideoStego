@@ -19,8 +19,7 @@ object ArchiveStorageBridge {
         val format: ArchiveFormat,
         val entryCount: Int,
         val bytesWritten: Long,
-        val failedEntries: List<String> = emptyList(),
-        val engine: String = "unspecified"
+        val failedEntries: List<String> = emptyList()
     )
 
     /** Runs a File-based archive operation against either a path or a SAF document. */
@@ -131,14 +130,11 @@ object ArchiveStorageBridge {
                     // Multi-volume .001 archives require sibling volume resolution and are not
                     // safely representable by a single SAF document grant.
                     if (file.name.endsWith(".7z.001", true)) throw IOException("SAF 单文件授权无法解析 7Z 分卷；请从包含全部分卷的目录执行")
-                    val result = SevenZipArchiveExtractor.extract(
-                        file, destination, password, selectedNames, bufferSize, isCancelled,
-                        codecThreads = com.example.videostego.core.DevicePerformanceProfile.cryptoThreads()
-                    ) { count, bytes, name ->
+                    val result = SevenZipArchiveExtractor.extract(file, destination, password, selectedNames, bufferSize) { count, bytes, name ->
                         if (isCancelled()) throw InterruptedException("归档提取已取消")
                         emitProgress(count, bytes, name)
                     }
-                    ExtractionResult(format, result.entryCount, result.bytesWritten, engine = result.engine)
+                    ExtractionResult(format, result.entryCount, result.bytesWritten)
                 }
                 ArchiveFormat.RAR -> {
                     val result = RarArchiveExtractor.extract(file, destination, password, selectedNames, bufferSize) { count, bytes, name ->

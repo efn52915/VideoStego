@@ -25,14 +25,14 @@ internal object TarIntegrityTester {
     ): Result {
         if (!file.isFile || !file.canRead()) throw IOException("TAR 文件不可读取")
         val size = bufferSize.coerceIn(64 * 1024, 4 * 1024 * 1024)
-        val lower = (format ?: file.name).lowercase(Locale.ROOT).removePrefix(".")
+        val lower = (format ?: file.name).lowercase(Locale.ROOT)
         val raw = BufferedInputStream(FileInputStream(file), size)
         val decoded: java.io.InputStream = try {
             when {
-                lower == "tar.gz" || lower.endsWith(".tar.gz") || lower == "tgz" || lower.endsWith(".tgz") -> GZIPInputStream(raw, size)
-                lower == "tar.bz2" || lower.endsWith(".tar.bz2") || lower == "tbz" || lower.endsWith(".tbz") || lower == "tbz2" || lower.endsWith(".tbz2") -> BZip2CompressorInputStream(raw, true)
-                lower == "tar.xz" || lower.endsWith(".tar.xz") || lower == "txz" || lower.endsWith(".txz") -> XZInputStream(raw)
-                lower == "tar" || lower.endsWith(".tar") -> raw
+                lower.endsWith(".tar.gz") || lower.endsWith(".tgz") -> GZIPInputStream(raw, size)
+                lower.endsWith(".tar.bz2") || lower.endsWith(".tbz") || lower.endsWith(".tbz2") -> BZip2CompressorInputStream(raw, true)
+                lower.endsWith(".tar.xz") || lower.endsWith(".txz") -> XZInputStream(raw)
+                lower.endsWith(".tar") -> raw
                 else -> throw IOException("不支持的 TAR 格式")
             }
         } catch (e: Exception) {

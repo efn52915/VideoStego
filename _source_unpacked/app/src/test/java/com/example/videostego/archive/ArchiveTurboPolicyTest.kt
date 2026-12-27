@@ -9,7 +9,7 @@ import java.io.RandomAccessFile
 
 class ArchiveTurboPolicyTest {
     @Test fun zipUsesStoreForPrecompressedFilesExceptExplicitMaximumCompression() {
-        val dir = createTestTempDir("turbo-policy-")
+        val dir = createTempDir(prefix = "turbo-policy-")
         try {
             val video = File(dir, "movie.mp4")
             RandomAccessFile(video, "rw").use { it.setLength(300L * 1024L * 1024L) }
@@ -30,7 +30,7 @@ class ArchiveTurboPolicyTest {
     }
 
     @Test fun bufferSelectionScalesWithMediaAndHonorsHeapLimit() {
-        val dir = createTestTempDir("turbo-buffer-")
+        val dir = createTempDir(prefix = "turbo-buffer-")
         try {
             val video = File(dir, "movie.mkv")
             RandomAccessFile(video, "rw").use { it.setLength(300L * 1024L * 1024L) }
@@ -40,17 +40,6 @@ class ArchiveTurboPolicyTest {
             assertEquals(1024 * 1024, ArchiveTurboPolicy.recommendedBufferBytes(listOf(video), 256 * 1024, 1024 * 1024))
         } finally { dir.deleteRecursively() }
     }
-    @Test fun smallArchiveTransferDoesNotReserveLargeProfileBuffers() {
-        val dir = createTestTempDir("turbo-small-")
-        try {
-            val archive = File(dir, "small.zip").apply { writeBytes(ByteArray(100)) }
-            assertEquals(1024 * 1024, ArchiveTurboPolicy.recommendedTransferBufferBytes(archive, 8 * 1024 * 1024, 8 * 1024 * 1024))
-            assertEquals(256 * 1024, ArchiveTurboPolicy.recommendedTransferBufferBytes(archive, 8 * 1024 * 1024, 256 * 1024))
-            RandomAccessFile(archive, "rw").use { it.setLength(300L * 1024 * 1024) }
-            assertEquals(8 * 1024 * 1024, ArchiveTurboPolicy.recommendedTransferBufferBytes(archive, 8 * 1024 * 1024, 8 * 1024 * 1024))
-        } finally { dir.deleteRecursively() }
-    }
-
     @Test fun readAheadAndPerEntryOutputBuffersStayWithinMemoryBudgets() {
         assertEquals(4 * 1024 * 1024, ArchiveTurboPolicy.recommendedReadAheadBufferBytes(8 * 1024 * 1024, 8 * 1024 * 1024))
         assertEquals(1024 * 1024, ArchiveTurboPolicy.recommendedReadAheadBufferBytes(8 * 1024 * 1024, 1024 * 1024))

@@ -112,8 +112,7 @@ internal suspend fun PersistentFileTaskWorker.executeArchiveCreate7ZTask(operati
                             SevenZipArchiveCreator.create(
                                 sources, target, secret, splitSize,
                                 bufferSize = configuredArchiveBufferSize(applicationContext),
-                                contentCompression = configuredSevenZCompression(applicationContext),
-                                codecThreads = com.example.videostego.core.DevicePerformanceProfile.cryptoThreads()
+                                contentCompression = configuredSevenZCompression(applicationContext)
                             ) { phase, processed, total, name ->
                                 if (isStopped) throw InterruptedException("7Z 创建已取消")
                                 if (total > 0L) {

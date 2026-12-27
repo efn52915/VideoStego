@@ -29,7 +29,7 @@ internal object ArchiveSafetyPolicy {
     /** Validates a declared archive-wide expansion budget without overflowing Long. */
     @Throws(IOException::class)
     fun validateDeclaredTotalSize(currentTotalBytes: Long, nextEntryBytes: Long, label: String = "压缩包") {
-        if (currentTotalBytes < 0L || currentTotalBytes > MAX_TOTAL_BYTES) throw IOException("${label}目录大小数据无效")
+        if (currentTotalBytes < 0L) throw IOException("${label}目录大小数据无效")
         if (nextEntryBytes < -1L) throw IOException("${label}条目大小元数据无效")
         if (nextEntryBytes == -1L) return // Unknown sizes are checked against streamed bytes during extraction.
         if (nextEntryBytes > MAX_SINGLE_FILE_BYTES) throw IOException("${label}包含超过单文件安全上限的条目")

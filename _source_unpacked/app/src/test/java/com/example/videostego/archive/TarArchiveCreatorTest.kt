@@ -100,18 +100,15 @@ class TarArchiveCreatorTest {
     }
 
     @Test
-    fun gzipUsesFastestDeflateLevelAndKeepsUsefulCompressionRatio() {
+    fun gzipUsesSpeedFirstNoCompressionDeflateLevel() {
         val root = createTestTempDir("tar-gzip-fast-level-")
         try {
             val source = File(root, "repetitive.bin").apply { writeBytes(ByteArray(2 * 1024 * 1024)) }
             val archive = File(root, "fast.tar.gz")
             TarArchiveCreator.create(listOf(source), archive, "tar.gz")
-            // BEST_SPEED still compresses highly repetitive content, unlike level 0 which
-            // emits stored DEFLATE blocks and makes the .tar.gz almost as large as TAR.
-            assertTrue(
-                "GZIP should retain a useful compression ratio at the speed-first level",
-                archive.length() < source.length() / 20L
-            )
+            // Level 0 deliberately emits stored DEFLATE blocks. A default compression
+            // level would collapse this all-zero payload to a tiny archive.
+            assertTrue("GZIP must use the explicitly configured speed-first level", archive.length() > 1_900_000L)
             val extracted = File(root, "extracted")
             TarArchiveExtractor.extract(archive, extracted)
             assertTrue(File(extracted, source.name).readBytes().all { it == 0.toByte() })

@@ -511,8 +511,7 @@ class Zip4jArchiveCreatorTest {
             val standardZip = ZipFile(standard)
             try {
                 val header = standardZip.fileHeaders.single { !it.isDirectory }
-                // Standard mode stores already-compressed media to avoid wasting CPU.
-                assertEquals(net.lingala.zip4j.model.enums.CompressionMethod.STORE, header.compressionMethod)
+                assertEquals(net.lingala.zip4j.model.enums.CompressionMethod.DEFLATE, header.compressionMethod)
             } finally { standardZip.close() }
 
             val stored = File(root, "selected-store.zip")

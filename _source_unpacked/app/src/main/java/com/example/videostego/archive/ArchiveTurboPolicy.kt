@@ -75,13 +75,7 @@ internal object ArchiveTurboPolicy {
             archive.isFile && archive.length() >= 32L * 1024L * 1024L -> 2 * 1024 * 1024
             else -> GENERAL_IO_BUFFER_BYTES
         }
-        // A tiny compressed archive can expand substantially, but a 256 KiB transfer
-        // block is sufficient to stream it without reserving multi-MiB buffers per task.
-        // Large archives retain the existing profile and the caller's heap ceiling.
-        val smallArchiveCap = if (archive.isFile && archive.length() < 1024L * 1024L)
-            1024 * 1024 else Int.MAX_VALUE
-        val maximum = minOf(safeMaximum.coerceAtLeast(MIN_IO_BUFFER_BYTES), smallArchiveCap)
-        return maxOf(requested, preferred).coerceIn(MIN_IO_BUFFER_BYTES, maximum)
+        return maxOf(requested, preferred).coerceIn(MIN_IO_BUFFER_BYTES, safeMaximum.coerceAtLeast(MIN_IO_BUFFER_BYTES))
     }
 
     /**

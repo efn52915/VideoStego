@@ -36,7 +36,6 @@ class DiagnosticsActivity : Activity() {
     private var refreshGeneration = 0
     private var cachedStorageBytes = 0L
     private var cachedRetentionMb = 2
-    private var snapshotComplete = true
     // Refresh is a latest-state operation: while one snapshot is being read, keep at most
     // one pending refresh and replace that pending request when the user refreshes again.
     // Exports and clear operations stay on their own FIFO executor so they are never dropped.
@@ -71,8 +70,8 @@ class DiagnosticsActivity : Activity() {
         val header = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL; setPadding(dp(18), dp(18), dp(18), dp(14)); setBackgroundColor(card)
         }
-        header.addView(TextView(this).apply { text = "运行诊断工作台"; textSize = 23f; setTextColor(ink); setTypeface(null, Typeface.BOLD) })
-        header.addView(TextView(this).apply { text = "故障记录 · 性能追踪 · 任务事件 · 脱敏导出"; textSize = 12f; setTextColor(muted); setPadding(0, dp(5), 0, 0) })
+        header.addView(TextView(this).apply { text = "诊断中心"; textSize = 23f; setTextColor(ink); setTypeface(null, Typeface.BOLD) })
+        header.addView(TextView(this).apply { text = "统一运行事件 · 崩溃与卡顿 · 页面生命周期 · 文件/归档/隐藏/提取 · 存储与权限"; textSize = 12f; setTextColor(muted); setPadding(0, dp(5), 0, 0) })
         root.addView(header)
 
         val stats = TextView(this).apply {
@@ -84,7 +83,6 @@ class DiagnosticsActivity : Activity() {
         }
         summary = stats
         root.addView(stats)
-        root.addView(action("故障分析与任务时间线") { showOverview() }, LinearLayout.LayoutParams(-1, dp(44)))
 
         search = EditText(this).apply { hint = "搜索任务编号、错误、异常类型、阶段或关键词"; textSize = 14f; setSingleLine(true); setPadding(dp(14), 0, dp(14), 0); setTextColor(ink); setHintTextColor(muted); backgroundTintList = android.content.res.ColorStateList.valueOf(palette.divider) }
         root.addView(search, LinearLayout.LayoutParams(-1, dp(48)).apply { setMargins(dp(12), dp(10), dp(12), dp(6)) })
@@ -92,7 +90,7 @@ class DiagnosticsActivity : Activity() {
         val severityLabels = listOf("全部", "错误", "警告", "信息")
         val severityValues = listOf("全部", "ERROR", "WARN", "INFO")
         filters.addView(makeSpinner(severityLabels) { severity = severityValues[severityLabels.indexOf(it).coerceAtLeast(0)]; render() }, LinearLayout.LayoutParams(0, dp(44), 1f))
-        filters.addView(makeSpinner(listOf("全部", "导航", "崩溃", "性能", "界面", "隐藏", "提取", "压缩", "解压", "文件管理", "缩略图与图标", "图标", "文件操作", "缓存", "任务", "任务恢复", "归档恢复", "运行", "存储", "权限", "诊断", "其他")) { category = it; render() }, LinearLayout.LayoutParams(0, dp(44), 1f))
+        filters.addView(makeSpinner(listOf("全部", "导航", "崩溃", "性能", "界面", "隐藏", "提取", "压缩", "解压", "文件管理", "缩略图与图标", "图标", "文件操作", "缓存", "任务", "运行", "存储", "权限", "诊断")) { category = it; render() }, LinearLayout.LayoutParams(0, dp(44), 1f))
         root.addView(filters)
         val taskFilters = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(12), 0, dp(12), dp(6)) }
         val taskTextFilters = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
@@ -144,19 +142,6 @@ class DiagnosticsActivity : Activity() {
         root.addView(retentionRow)
         retentionSpinner.setSelection(retentionOptions.indexOf("${cachedRetentionMb} MB").coerceAtLeast(0))
 
-        // Keep the event timeline visible on small screens; filters are opt-in.
-        val filterPanel = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        val filterViews = listOf(search, filters, taskFilters, retentionRow)
-        filterViews.forEach { root.removeView(it); filterPanel.addView(it) }
-        val filterToggle = action("搜索与筛选  ▾") {}
-        filterPanel.visibility = View.GONE
-        filterToggle.setOnClickListener {
-            val show = filterPanel.visibility != View.VISIBLE
-            filterPanel.visibility = if (show) View.VISIBLE else View.GONE
-            filterToggle.text = if (show) "收起搜索与筛选  ▴" else "搜索与筛选  ▾"
-        }
-        root.addView(filterToggle, LinearLayout.LayoutParams(-1, dp(42)))
-        root.addView(filterPanel, LinearLayout.LayoutParams(-1, -2))
         val scroll = ScrollView(this).apply { setFillViewport(true); setPadding(dp(10), dp(4), dp(10), dp(8)) }
         eventList = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         scroll.addView(eventList)
@@ -224,7 +209,6 @@ class DiagnosticsActivity : Activity() {
             )
             val storageBytes = DiagnosticCenter.totalStoredBytes(applicationContext)
             val retentionMb = DiagnosticCenter.retentionLimitMb(applicationContext)
-            val completeSnapshot = snapshot != null
             val activeText: String
             val rotatedText: String
             if (snapshot != null) {
@@ -254,7 +238,6 @@ class DiagnosticsActivity : Activity() {
                 rotatedErrorCount = rotatedErrors
                 cachedStorageBytes = storageBytes
                 cachedRetentionMb = retentionMb
-                snapshotComplete = completeSnapshot
                 updateAutoCaptureButton()
                 render()
             }
@@ -288,26 +271,7 @@ class DiagnosticsActivity : Activity() {
         val entries = indexedEntries
         val stats = indexedSummary
         val totalLogKb = cachedStorageBytes / 1024
-        val latestPerformance = entries.lastOrNull { it.event == "运行性能快照" }
-        val performanceSummary = latestPerformance?.let {
-            val pss = DiagnosticEventFields.value(it.raw, "processPssKb").ifBlank { "—" }
-            val heap = DiagnosticEventFields.value(it.raw, "javaHeapUsagePercent").ifBlank { "—" }
-            val cpu = DiagnosticEventFields.value(it.raw, "cpuSingleCorePercent").ifBlank { "—" }
-            val foreground = when (DiagnosticEventFields.value(it.raw, "appForeground")) {
-                "true" -> "前台"
-                "false" -> "后台"
-                else -> "—"
-            }
-            val free = DiagnosticEventFields.value(it.raw, "appInternalAvailableBytes").toLongOrNull()
-                ?.let { bytes -> String.format(Locale.ROOT, "%.0f", bytes / (1024.0 * 1024.0)) } ?: "—"
-            "最近性能采样：${foreground} · PSS ${pss} KB · Java 堆 ${heap}% · CPU ${cpu}% · 内部可用 ${free} MB"
-        } ?: "最近性能采样：暂无（应用进程运行期间约每分钟自动采集，后台任务也会记录）"
-        val snapshotLabel = if (snapshotComplete) {
-            "快照状态：完整（主日志、轮转日志与任务日志）"
-        } else {
-            "快照状态：临时只读视图（日志写入队列未能及时排空，最新事件可能尚未落盘）"
-        }
-        summary.text = "共 ${entries.size} 条记录    崩溃 ${stats.crashes}    错误 ${stats.errors}    警告 ${stats.warnings}    重复故障 ${stats.duplicateFaults}\n当前错误 ${activeErrorCount} / 上轮错误 ${rotatedErrorCount}    任务事件 ${stats.taskEvents} / ${stats.distinctTasks} 个任务\n诊断总占用 ${totalLogKb} KB / 主日志上限 ${cachedRetentionMb} MB\n${snapshotLabel}\n${performanceSummary}\n${DiagnosticCenter.healthSummary()}"
+        summary.text = "共 ${entries.size} 条记录    崩溃 ${stats.crashes}    错误 ${stats.errors}    警告 ${stats.warnings}    重复故障 ${stats.duplicateFaults}\n当前错误 $activeErrorCount / 上轮错误 $rotatedErrorCount    任务事件 ${stats.taskEvents} / ${stats.distinctTasks} 个任务\n诊断总占用 ${totalLogKb} KB / 主日志上限 ${cachedRetentionMb} MB\n${DiagnosticCenter.healthSummary()}"
         val query = search.text?.toString()?.trim().orEmpty()
         val taskIdQuery = taskIdFilter.text?.toString()?.trim().orEmpty()
         val operationQuery = operationFilter.text?.toString()?.trim().orEmpty()
@@ -366,167 +330,31 @@ class DiagnosticsActivity : Activity() {
         }
     }
 
-    private fun showOverview() {
-        val entries = indexedEntries
-        val faults = entries.filter { it.severity.equals("ERROR", true) || it.severity.equals("WARN", true) || it.category == "崩溃" }
-        val groups = faults.groupBy { it.faultSignature.ifBlank { it.faultClass.ifBlank { "${it.category} / ${it.event}" } } }.entries.sortedByDescending { it.value.size }
-        val tasks = entries.filter { it.taskId.isNotBlank() }.groupBy { it.taskId }.entries.sortedByDescending { it.value.maxOfOrNull { e -> e.epochMillis } ?: 0L }
-        val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(bg); setPadding(dp(16), dp(16), dp(16), dp(12)) }
-        root.addView(TextView(this).apply { text = "诊断分析 · 当前快照"; textSize = 22f; setTextColor(ink); setTypeface(null, Typeface.BOLD) })
-        val body = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        fun heading(label: String) {
-            body.addView(TextView(this).apply { text = label; textSize = 16f; setTextColor(accent); setPadding(0, dp(14), 0, dp(6)) })
-        }
-        fun item(label: String, click: (() -> Unit)? = null) {
-            body.addView(TextView(this).apply {
-                text = label; textSize = 14f; setTextColor(ink); setPadding(dp(12), dp(12), dp(12), dp(12)); setBackgroundColor(card)
-                if (click != null) { isFocusable = true; setOnClickListener { click() } }
-            }, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(5) })
-        }
-        heading("故障聚合 · ${groups.size} 类 / ${faults.size} 条")
-        if (groups.isEmpty()) item("当前快照没有错误或警告记录。")
-        for ((_, records) in groups.take(50)) {
-            val latest = records.maxByOrNull { it.epochMillis } ?: continue
-            val cause = DiagnosticEventFields.value(latest.raw, "rootCauseCandidate")
-            item("${records.size} 次 · ${latest.faultClass.ifBlank { diagnosticCategoryLabel(latest.category) }}\n${latest.event}\n${cause.ifBlank { "无自动原因记录" }}\n点击查看最近一次") { showEventDetail(latest) }
-        }
-        if (groups.size > 50) item("仅显示前 50 类；其余可在日志搜索中查看。")
-        heading("运行性能监控")
-        val latestSample = entries.lastOrNull { it.event == "运行性能快照" }
-        if (latestSample == null) {
-            item("尚无周期性能样本。应用处于前台运行期间约每分钟自动记录一次；系统内存压力和主线程卡顿会单独记录。")
-        } else {
-            fun metric(key: String, suffix: String = ""): String {
-                val value = DiagnosticEventFields.value(latestSample.raw, key)
-                return if (value.isBlank()) "—" else value + suffix
-            }
-            item(
-                "最近采样：${latestSample.time}\n" +
-                    "进程 PSS：${metric("processPssKb", " KB")}\n" +
-                    "Java 堆：${metric("javaHeapUsedBytes", " B")} / ${metric("javaHeapMaxBytes", " B")}（${metric("javaHeapUsagePercent", "%")}）\n" +
-                    "Native 堆：${metric("nativeHeapAllocatedBytes", " B")}\n" +
-                    "系统可用内存：${metric("systemAvailableMemoryBytes", " B")}\n" +
-                    "应用私有空间可用：${metric("appInternalAvailableBytes", " B")}\n" +
-                    "采样时状态：${if (metric("appForeground") == "true") "前台" else "后台"}\n" +
-                    "单核等效 CPU：${metric("cpuSingleCorePercent", "%")} · Java 线程估算：${metric("activeJavaThreadsEstimate")}"
-            ) { showEventDetail(latestSample) }
-        }
-        heading("性能事件与异常")
-        val perf = entries.filter { diagnosticCategoryLabel(it.category) == "性能" }.asReversed()
-        if (perf.isEmpty()) item("当前快照无性能事件。")
-        for (e in perf.take(20)) item("${e.time} · ${e.event}\n点击查看性能详情") { showEventDetail(e) }
-        heading("任务时间线 · ${tasks.size} 个任务")
-        if (tasks.isEmpty()) item("当前快照无带任务编号的事件。")
-        for ((id, records) in tasks.take(50)) {
-            val last = records.maxByOrNull { it.epochMillis } ?: continue
-            item("${diagnosticOperationLabel(last.operation)} · ${last.taskStatus.ifBlank { "未知" }}\n$id · ${records.size} 条\n点击查看时间线") { showTaskTimeline(id, records) }
-        }
-        if (tasks.size > 50) item("仅显示最近 50 个任务。")
-        root.addView(ScrollView(this).apply { addView(body) }, LinearLayout.LayoutParams(-1, 0, 1f))
-        val dialog = android.app.Dialog(this, android.R.style.Theme_Material_NoActionBar)
-        root.addView(action("关闭") { dialog.dismiss() }, LinearLayout.LayoutParams(-1, dp(48)))
-        dialog.setContentView(root); dialog.show(); dialog.window?.setLayout(-1, -1)
-    }
-
-    private fun showTaskTimeline(id: String, records: List<DiagnosticEventRecord>) {
-        val ordered = records.sortedBy { it.epochMillis }
-        val labels = ordered.map { "${it.time} · ${it.taskStatus.ifBlank { it.severity }}\n${it.event}" }.toTypedArray()
-        android.app.AlertDialog.Builder(this).setTitle("任务时间线\n$id")
-            .setItems(labels) { _, index -> showEventDetail(ordered[index]) }
-            .setNegativeButton("关闭", null)
-            .setPositiveButton("复制时间线") { _, _ ->
-                val clipboard = getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager
-                clipboard.setPrimaryClip(android.content.ClipData.newPlainText("任务时间线", ordered.joinToString("\n\n") { it.raw }))
-                Toast.makeText(this, "已复制时间线", Toast.LENGTH_SHORT).show()
-            }.show().also { com.example.videostego.ui.fm.FmDialogFactory.applyTheme(it, this) }
-    }
-
     private fun eventCardLayoutParams() = LinearLayout.LayoutParams(-1, -2).apply {
         setMargins(0, 0, 0, dp(6))
     }
 
     private fun createEventCard(): TextView = TextView(this).apply {
         textSize = 12f
-        typeface = Typeface.create("sans-serif", Typeface.NORMAL)
-        setLineSpacing(dp(2).toFloat(), 1f)
+        typeface = Typeface.MONOSPACE
         setTextColor(ink)
         setPadding(dp(12), dp(12), dp(12), dp(12))
-        background = android.graphics.drawable.GradientDrawable().apply {
-            setColor(card); cornerRadius = dp(14).toFloat(); setStroke(dp(1), palette.divider)
-        }
+        setBackgroundColor(card)
         isClickable = true
         isFocusable = true
         setOnClickListener { view ->
             val entry = view.tag as? DiagnosticEventRecord ?: return@setOnClickListener
-                showEventDetail(entry)
+            android.app.AlertDialog.Builder(this@DiagnosticsActivity)
+                .setTitle("诊断事件详情")
+                .setMessage(entry.raw.trim())
+                .setPositiveButton("关闭", null)
+                .setNeutralButton("复制此事件") { _, _ ->
+                    val clipboard = getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                    clipboard.setPrimaryClip(android.content.ClipData.newPlainText("诊断事件", entry.raw.trim()))
+                    Toast.makeText(this@DiagnosticsActivity, "事件已复制", Toast.LENGTH_SHORT).show()
+                }
+                .show().also { com.example.videostego.ui.fm.FmDialogFactory.applyTheme(it, this@DiagnosticsActivity) }
         }
-    }
-
-    /** Full-screen, selectable event inspector. Copy only the selected record or its stack. */
-    private fun showEventDetail(entry: DiagnosticEventRecord) {
-        val dialog = android.app.Dialog(this, android.R.style.Theme_Material_NoActionBar)
-        val root = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setBackgroundColor(bg)
-            setPadding(dp(16), dp(16), dp(16), dp(12))
-        }
-        val heading = TextView(this).apply {
-            text = "事件详情 · " + diagnosticCategoryLabel(entry.category)
-            textSize = 22f; setTextColor(ink); setTypeface(null, Typeface.BOLD)
-        }
-        root.addView(heading)
-        val meta = TextView(this).apply {
-            text = listOf(entry.time, entry.severity, entry.event, entry.taskId)
-                .filter { it.isNotBlank() }.joinToString("  ·  ")
-            textSize = 13f; setTextColor(muted); setPadding(0, dp(8), 0, dp(12))
-            setTextIsSelectable(true)
-        }
-        root.addView(meta)
-        val body = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        fun section(title: String, value: String) {
-            if (value.isBlank()) return
-            body.addView(TextView(this).apply {
-                text = title; textSize = 14f; setTextColor(accent)
-                setTypeface(null, Typeface.BOLD); setPadding(dp(12), dp(12), dp(12), dp(4))
-            })
-            body.addView(TextView(this).apply {
-                text = value; textSize = 13f; setTextColor(ink); typeface = Typeface.MONOSPACE
-                setTextIsSelectable(true); setPadding(dp(12), dp(4), dp(12), dp(12))
-                setBackgroundColor(card)
-            })
-        }
-        fun field(name: String) = DiagnosticEventFields.value(entry.raw, name)
-        section("故障分类", entry.faultClass)
-        section("可能原因（自动推断）", field("rootCauseCandidate"))
-        section("处理建议", field("repairSuggestion"))
-        section("性能与任务", listOf("taskId", "operation", "taskPhase", "taskStatus")
-            .mapNotNull { key -> field(key).takeIf { it.isNotBlank() }?.let { "$key=$it" } }
-            .joinToString("\n"))
-        section("性能指标", listOf(
-            "elapsedMs", "bytes", "entries", "averageBytesPerSecond", "appForeground",
-            "processPssKb", "javaHeapUsedBytes", "javaHeapMaxBytes", "javaHeapUsagePercent",
-            "nativeHeapAllocatedBytes", "systemAvailableMemoryBytes", "systemMemoryThresholdBytes",
-            "appInternalAvailableBytes", "appInternalTotalBytes", "processCpuTimeMs",
-            "cpuSingleCorePercent", "activeJavaThreadsEstimate", "heartbeatDelayMs"
-        ).mapNotNull { key ->
-            field(key).takeIf { it.isNotBlank() }?.let { "$key=$it" }
-        }.joinToString("\n"))
-        section("完整原始记录（已脱敏）", entry.raw.trim())
-        root.addView(ScrollView(this).apply { addView(body) }, LinearLayout.LayoutParams(-1, 0, 1f))
-        val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        fun copy(label: String, value: String) {
-            val clipboard = getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager
-            clipboard.setPrimaryClip(android.content.ClipData.newPlainText(label, value))
-            Toast.makeText(this, "已复制", Toast.LENGTH_SHORT).show()
-        }
-        actions.addView(action("复制记录") { copy("诊断记录", entry.raw.trim()) }, LinearLayout.LayoutParams(0, dp(48), 1f))
-        val stack = entry.raw.substringAfter("stackTrace=\n", "")
-        if (stack.isNotBlank()) actions.addView(action("复制堆栈") { copy("异常堆栈", stack.trim()) }, LinearLayout.LayoutParams(0, dp(48), 1f))
-        actions.addView(action("关闭") { dialog.dismiss() }, LinearLayout.LayoutParams(0, dp(48), 1f))
-        root.addView(actions)
-        dialog.setContentView(root)
-        dialog.show()
-        dialog.window?.setLayout(-1, -1)
     }
 
     private fun diagnosticCategoryLabel(raw: String): String {

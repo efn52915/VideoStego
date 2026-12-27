@@ -79,9 +79,12 @@ internal object DiagnosticCenter {
 
     /** Store aggregate throughput for completed ordinary archive tasks without file paths. */
     fun taskPerformance(context: Context, taskId: String, operation: String, elapsedMs: Long, bytes: Long, entryCount: Int) {
+        val safeElapsed = elapsedMs.coerceAtLeast(1L)
+        val safeBytes = bytes.coerceAtLeast(0L)
+        val bytesPerSecond = (safeBytes.toDouble() * 1000.0 / safeElapsed.toDouble()).toLong()
         taskEvent(
             context, taskId, operation, "性能摘要",
-            DiagnosticPerformancePolicy.archiveTaskMetrics(elapsedMs, bytes, entryCount),
+            "elapsedMs=$elapsedMs; bytes=$safeBytes; entries=${entryCount.coerceAtLeast(0)}; averageBytesPerSecond=$bytesPerSecond",
             "INFO"
         )
     }

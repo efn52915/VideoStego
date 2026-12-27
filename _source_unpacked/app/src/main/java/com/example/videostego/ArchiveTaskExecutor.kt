@@ -62,8 +62,7 @@ internal fun configuredSevenZCompression(context: Context): org.apache.commons.c
 internal object ArchiveTaskExecutor {
     data class Outcome(
         val outputPath: String, val entryCount: Int, val bytes: Long, val detail: String,
-        val failedEntries: List<String> = emptyList(),
-        val engine: String = "unspecified"
+        val failedEntries: List<String> = emptyList()
     )
 
     /**
@@ -100,7 +99,6 @@ internal object ArchiveTaskExecutor {
         onProgress: (percent: Int, detail: String, completed: Long, total: Long) -> Unit
     ): Outcome {
         val started = android.os.SystemClock.elapsedRealtime()
-        val runtimeMetrics = ArchiveTaskRuntimeMetrics.start()
         val operation = input.getString(PersistentFileTaskWorker.KEY_OPERATION).orEmpty()
         var outcome: Outcome? = null
         var status = "failed"
@@ -121,12 +119,8 @@ internal object ArchiveTaskExecutor {
             phaseStart = now
         }
         val measuredProgress: (Int, String, Long, Long) -> Unit = { percent, detail, done, total ->
-            // Source staging reports compressed input bytes, whereas extraction reports
-            // expanded output bytes. Never mix the two units in throughput diagnostics.
-            if (detail != "读取归档源文件") {
-                if (done > observedBytes) observedBytes = done
-                if (total > observedTotalBytes) observedTotalBytes = total
-            }
+            if (done > observedBytes) observedBytes = done
+            if (total > observedTotalBytes) observedTotalBytes = total
             progressEvents++
             val next = when {
                 percent >= 100 -> "completion"
@@ -156,17 +150,12 @@ internal object ArchiveTaskExecutor {
                     }
                     "codec=zip4j; level=$levelName; encryptionMode=$encryption; bufferBytes=$buffer"
                 }
-                PersistentFileTaskWorker.OP_ARCHIVE_CREATE_7Z -> {
-                    val engine = outcome?.engine ?: "not_started"
-                    val threads = if (engine == "7zip-26.06-jni-mt") {
-                        com.example.videostego.core.DevicePerformanceProfile.cryptoThreads()
-                    } else 1
-                    "codec=$engine; method=${configuredSevenZCompression(context).name}; encoderThreads=$threads; bufferBytes=$buffer"
-                }
+                PersistentFileTaskWorker.OP_ARCHIVE_CREATE_7Z ->
+                    "codec=commons-compress; method=${configuredSevenZCompression(context).name}; lzma2Preset=min; encoderThreads=1; bufferBytes=$buffer"
                 PersistentFileTaskWorker.OP_ARCHIVE_CREATE_TAR -> {
                     val format = input.getString(PersistentFileTaskWorker.KEY_FORMAT) ?: "tar"
                     val codec = when (format) {
-                        "tar.gz" -> "codec=commons-compress-gzip; gzipLevel=1(best_speed)"
+                        "tar.gz" -> "codec=commons-compress-gzip; gzipLevel=0"
                         "tar.bz2" -> "codec=commons-compress-bzip2; blockSize=1; parallelMembers=${ParallelArchiveCodecStreams.workerCount()}"
                         "tar.xz" -> "codec=commons-compress-xz; xzPreset=0; parallelMembers=${ParallelArchiveCodecStreams.workerCount()}"
                         else -> "codec=tar-stream"
@@ -175,15 +164,8 @@ internal object ArchiveTaskExecutor {
                 }
                 PersistentFileTaskWorker.OP_ARCHIVE_EXTRACT_ZIP ->
                     "codec=zip4j; aesDecrypt=platform-provider-batched-ctr-if-encrypted; integrity=zip4j-native-crc-and-aes-authentication; duplicateCrcPass=disabled; readAheadThresholdBytes=${ArchiveTurboPolicy.READ_AHEAD_MIN_ENTRY_BYTES}; bufferBytes=$buffer"
-                PersistentFileTaskWorker.OP_ARCHIVE_EXTRACT_7Z -> {
-                    val engine = outcome?.engine ?: "not_started"
-                    if (engine == "7zip-26.06-jni-mt") {
-                        val threads = com.example.videostego.core.DevicePerformanceProfile.cryptoThreads()
-                        "codec=$engine; format=7z; decoderThreads=$threads; bufferBytes=$buffer"
-                    } else {
-                        "codec=$engine; format=7z; readAheadThresholdBytes=${ArchiveTurboPolicy.READ_AHEAD_MIN_ENTRY_BYTES}; bufferBytes=$buffer"
-                    }
-                }
+                PersistentFileTaskWorker.OP_ARCHIVE_EXTRACT_7Z ->
+                    "codec=commons-compress; format=7z; readAheadThresholdBytes=${ArchiveTurboPolicy.READ_AHEAD_MIN_ENTRY_BYTES}; bufferBytes=$buffer"
                 PersistentFileTaskWorker.OP_ARCHIVE_EXTRACT_TAR ->
                     "codec=commons-compress; format=tar-family; readAheadThresholdBytes=${ArchiveTurboPolicy.READ_AHEAD_MIN_ENTRY_BYTES}; bufferBytes=$buffer"
                 PersistentFileTaskWorker.OP_ARCHIVE_EXTRACT_GZIP ->
@@ -218,14 +200,11 @@ internal object ArchiveTaskExecutor {
             val now = android.os.SystemClock.elapsedRealtime()
             phaseTimes[phase] = (phaseTimes[phase] ?: 0L) + (now - phaseStart).coerceAtLeast(0L)
             val phases = phaseTimes.entries.joinToString(", ") { "${it.key}=${it.value}ms" }
-            val runtime = runCatching { runtimeMetrics.finish().toDiagnosticText() }
-                .getOrDefault("runtimeSampling=unavailable")
             val detail = "operation=$operation; status=$status; elapsedMs=$elapsed; " +
                 "processedBytes=$processedBytes; resultBytes=$resultBytes; sourceArtifactBytes=$sourceArtifactBytes; " +
                 "publishedFileBytes=$publishedFileBytes; totalBytes=$observedTotalBytes; " +
                 "entries=${outcome?.entryCount ?: 0}; progressEvents=$progressEvents; " +
                 "averageProcessedBytesPerSecond=$rate; tuning=[${tuningSummary()}]; " +
-                "runtimeMetrics=[$runtime]; " +
                 "phaseWallTimes=[$phases]; phaseTiming=callback-wall-clock-estimate-not-pure-IO-or-CPU"
             runCatching { DiagnosticCenter.record(context, "诊断", "归档性能摘要", detail) }
         }
@@ -295,12 +274,10 @@ internal object ArchiveTaskExecutor {
             return selectedRoots.sortedBy { it.order }.map { it.file }
         }
         fun ensureNoOverlap(sources: List<File>, target: File) {
-            // Resolve existing parent aliases before comparing: the destination may not
-            // exist yet, but its parent can be reached through a different path.
-            val targetPath = target.canonicalFile.toPath().normalize()
+            val targetPath = target.absoluteFile.toPath().normalize().toString()
             sources.forEach { source ->
-                val sourcePath = source.canonicalFile.toPath().normalize()
-                if (targetPath == sourcePath || targetPath.startsWith(sourcePath)) {
+                val sourcePath = source.absoluteFile.toPath().normalize().toString()
+                if (targetPath == sourcePath || targetPath.startsWith(sourcePath + File.separator)) {
                     throw IOException("输出文件不能位于待压缩文件/目录内部")
                 }
             }
@@ -394,9 +371,7 @@ internal object ArchiveTaskExecutor {
                         val result = SevenZipArchiveCreator.create(
                             sources, target, secret?.copyOf(), splitSize,
                             bufferSize = configuredArchiveBufferSize(context),
-                            contentCompression = configuredSevenZCompression(context),
-                            codecThreads = com.example.videostego.core.DevicePerformanceProfile.cryptoThreads(),
-                            isCancelled = isCancelled
+                            contentCompression = configuredSevenZCompression(context)
                         ) { phase, done, all, name ->
                             val pct = if (all > 0L) ArchiveProgressMath.percent(done, all) else 0
                             report(pct, "7Z $phase：$name", done, all)
@@ -412,7 +387,7 @@ internal object ArchiveTaskExecutor {
                         checkCancelled()
                         val detail = "7Z 创建完成（${result.volumeCount} 卷；写入时 CRC 已计算）"
                         report(100, detail, result.totalBytes, result.totalBytes)
-                        Outcome(publishedPath.absolutePath, result.entryCount, result.totalBytes, detail, engine = result.engine)
+                        Outcome(publishedPath.absolutePath, result.entryCount, result.totalBytes, detail)
                     } catch (error: Throwable) {
                         // Only outputs returned by the creator are task-owned. Never delete a
                         // same-name file that appeared in the output directory after preflight.
@@ -468,6 +443,12 @@ internal object ArchiveTaskExecutor {
                     val destination = outputFile(targetPath)
                     val selected = input.getStringArray(PersistentFileTaskWorker.KEY_SELECTED_NAMES)?.toSet()
                     report(0, "正在检查归档并准备解压")
+                    val zipTotalBytes = if (operation == PersistentFileTaskWorker.OP_ARCHIVE_EXTRACT_ZIP) {
+                        Zip4jArchiveReader.list(source, input.getString(PersistentFileTaskWorker.KEY_ZIP_CHARSET) ?: "AUTO")
+                            .asSequence().filter { !it.directory }
+                            .filter { selected == null || ZipSelectionPolicy.isSelected(it.name, false, selected) }
+                            .sumOf { it.size.coerceAtLeast(0L) }
+                    } else 0L
                     report(0, "正在解压")
                     // Each format engine owns a private staging directory and publishes only
                     // after a successful extraction. The executor must never recursively delete
@@ -487,7 +468,7 @@ internal object ArchiveTaskExecutor {
                         onStageProgress = { done, total -> report(0, "读取归档源文件", done, total ?: 0L) },
                         onProgress = { countOrPercent, bytes, name ->
                             if (operation == PersistentFileTaskWorker.OP_ARCHIVE_EXTRACT_ZIP) {
-                                // The ZIP reader already computes the selected total from its open headers.\n                                // Do not reopen and enumerate the central directory just for UI totals.\n                                report(countOrPercent, "正在解压：$name", bytes, 0L)
+                                report(countOrPercent, "正在解压：$name", bytes, zipTotalBytes)
                             } else {
                                 // 7Z/RAR/TAR expose sequentially consumed bytes but do not
                                 // provide a trustworthy pre-scan total. Keep the bar indeterminate
@@ -497,7 +478,7 @@ internal object ArchiveTaskExecutor {
                         }
                     )
                     report(100, "解压完成", result.bytesWritten, result.bytesWritten)
-                    Outcome(destination.absolutePath, result.entryCount, result.bytesWritten, "解压完成", result.failedEntries, result.engine)
+                    Outcome(destination.absolutePath, result.entryCount, result.bytesWritten, "解压完成", result.failedEntries)
                 }
                 PersistentFileTaskWorker.OP_ARCHIVE_EXTRACT_GZIP,
                 PersistentFileTaskWorker.OP_ARCHIVE_EXTRACT_BZIP2,

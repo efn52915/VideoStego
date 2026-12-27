@@ -428,7 +428,7 @@ internal object Sgcm4Engine {
                 if (fileSize < 0L) throw IOException("SGCM0004 文件大小异常：$safeName")
                 ArchiveSafetyPolicy.validateDeclaredSize(fileSize, "$formatLabel 隐藏文件 $safeName")
 
-                val target = File(outputDir, safeName)
+                val target = File(outputDir, "entry_${i}_$safeName")
                 var remaining = fileSize
                 BufferedOutputStream(FileOutputStream(target), 4 * 1024 * 1024).use { output ->
                     while (remaining > 0L) {

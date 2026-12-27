@@ -10,8 +10,6 @@ internal object ZipFilenameCharsetPolicy {
     fun normalize(requested: String?): String = requested?.trim()?.takeIf { it.isNotEmpty() }
         ?.uppercase(Locale.ROOT) ?: AUTO
 
-    private val mojibakeMarkers = arrayOf("Ã", "Â", "锟斤拷", "馃", "ï¿½")
-
     fun score(names: Iterable<String>): Int {
         var score = 0
         var count = 0
@@ -26,7 +24,7 @@ internal object ZipFilenameCharsetPolicy {
                     ch in '\uE000'..'\uF8FF' -> score -= 12
                 }
             }
-            mojibakeMarkers.forEach { marker ->
+            listOf("Ã", "Â", "锟斤拷", "馃", "ï¿½").forEach { marker ->
                 if (name.contains(marker)) score -= 45
             }
         }

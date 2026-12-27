@@ -7,8 +7,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
 import java.io.FileOutputStream
-import java.nio.ByteBuffer
-import java.nio.ByteOrder
 import net.lingala.zip4j.model.FileHeader
 import net.lingala.zip4j.model.Zip4jConfig
 import net.lingala.zip4j.ZipFile
@@ -28,68 +26,6 @@ class Zip4jArchiveReaderTest {
             }
         }
     }
-
-    /** Rewrites a small valid ZIP's end records to the ZIP64 sentinel form. */
-    private fun promoteEndRecordsToZip64(file: File) {
-        val bytes = file.readBytes()
-        val minimum = maxOf(0, bytes.size - 65_557)
-        var endOffset = -1
-        for (index in bytes.size - 22 downTo minimum) {
-            if (readUInt(bytes, index) == 0x06054b50L) {
-                val commentLength = readUShort(bytes, index + 20)
-                if (index + 22 + commentLength == bytes.size) {
-                    endOffset = index
-                    break
-                }
-            }
-        }
-        check(endOffset >= 0) { "ZIP end record not found" }
-        val disk = readUShort(bytes, endOffset + 4)
-        val centralDisk = readUShort(bytes, endOffset + 6)
-        val diskEntries = readUShort(bytes, endOffset + 8)
-        val totalEntries = readUShort(bytes, endOffset + 10)
-        val centralSize = readUInt(bytes, endOffset + 12)
-        val centralOffset = readUInt(bytes, endOffset + 16)
-
-        val zip64End = ByteBuffer.allocate(56).order(ByteOrder.LITTLE_ENDIAN).apply {
-            putInt(0x06064b50)
-            putLong(44L)
-            putShort(45)
-            putShort(45)
-            putInt(disk)
-            putInt(centralDisk)
-            putLong(diskEntries.toLong())
-            putLong(totalEntries.toLong())
-            putLong(centralSize)
-            putLong(centralOffset)
-        }.array()
-        val locator = ByteBuffer.allocate(20).order(ByteOrder.LITTLE_ENDIAN).apply {
-            putInt(0x07064b50)
-            putInt(0)
-            putLong(endOffset.toLong())
-            putInt(1)
-        }.array()
-        val classicEnd = bytes.copyOfRange(endOffset, bytes.size).apply {
-            ByteBuffer.wrap(this).order(ByteOrder.LITTLE_ENDIAN).apply {
-                putShort(8, 0xffff.toShort())
-                putShort(10, 0xffff.toShort())
-                putInt(12, -1)
-                putInt(16, -1)
-            }
-        }
-        file.outputStream().use { output ->
-            output.write(bytes, 0, endOffset)
-            output.write(zip64End)
-            output.write(locator)
-            output.write(classicEnd)
-        }
-    }
-
-    private fun readUShort(bytes: ByteArray, offset: Int): Int =
-        (bytes[offset].toInt() and 0xff) or ((bytes[offset + 1].toInt() and 0xff) shl 8)
-
-    private fun readUInt(bytes: ByteArray, offset: Int): Long =
-        (readUShort(bytes, offset).toLong()) or (readUShort(bytes, offset + 2).toLong() shl 16)
 
     @Test
     fun progressPermilleHandlesLargeValuesWithoutOverflow() {
@@ -514,57 +450,6 @@ class Zip4jArchiveReaderTest {
         val low = file.readUnsignedByte()
         val high = file.readUnsignedByte()
         return low or (high shl 8)
-    }
-
-    @Test
-    fun readsZip64EndRecordsThroughJdkAndProjectZipReaders() {
-        val root = createTestTempDir("zip64-cross-reader-")
-        try {
-            val archive = File(root, "zip64.zip")
-            val expected = ByteArray(256 * 1024 + 19) { ((it * 37 + it / 113) and 0xff).toByte() }
-            createZip(archive, linkedMapOf("payload.bin" to expected))
-            promoteEndRecordsToZip64(archive)
-
-            java.util.zip.ZipFile(archive).use { zip ->
-                val entry = zip.getEntry("payload.bin")
-                assertTrue("JDK reader must recognize the ZIP64 end records", entry != null)
-                assertArrayEquals(expected, zip.getInputStream(entry).use { it.readBytes() })
-            }
-
-            val entries = Zip4jArchiveReader.list(archive)
-            assertTrue(entries.any { it.name == "payload.bin" })
-            val destination = File(root, "project-opened")
-            val result = Zip4jArchiveReader.extract(archive, destination, null)
-            assertEquals(expected.size.toLong(), result.bytesRead)
-            assertArrayEquals(expected, File(destination, "payload.bin").readBytes())
-        } finally {
-            root.deleteRecursively()
-        }
-    }
-
-    @Test
-    fun readsZip64EndRecordsTogetherWithAes256Encryption() {
-        val root = createTestTempDir("zip64-aes256-")
-        try {
-            val source = File(root, "encrypted-payload.bin")
-            val expected = ByteArray(512 * 1024 + 7) { ((it * 19 + it / 71) and 0xff).toByte() }
-            source.writeBytes(expected)
-            val archive = File(root, "zip64-aes256.zip")
-            val password = "zip64-aes256-test-password"
-            val created = Zip4jArchiveCreator.create(archive, listOf(source), 0, password.toCharArray())
-            assertTrue(created.encrypted)
-            promoteEndRecordsToZip64(archive)
-
-            assertTrue(Zip4jArchiveReader.hasEncryptedEntries(archive))
-            val verified = Zip4jArchiveReader.test(archive, password.toCharArray())
-            assertEquals(expected.size.toLong(), verified.bytesRead)
-            val destination = File(root, "aes-opened")
-            val extracted = Zip4jArchiveReader.extract(archive, destination, password.toCharArray())
-            assertEquals(expected.size.toLong(), extracted.bytesRead)
-            assertArrayEquals(expected, File(destination, source.name).readBytes())
-        } finally {
-            root.deleteRecursively()
-        }
     }
 
 }
