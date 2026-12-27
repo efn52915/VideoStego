@@ -14,7 +14,7 @@
 3. 运行 `:app:assembleDebug` 构建调试 APK。
 4. 运行 `:app:testDebugUnitTest` 执行 JVM 单元测试。
 
-Gradle Wrapper 版本见 `gradle/wrapper/gradle-wrapper.properties`。本轮交付环境没有可用的 Gradle 9.6.1 分发包和完整 Android SDK，因此源码包不附带 APK，也不能宣称 Android 全模块构建或真机验收通过。实际执行过的独立 Kotlin/JVM 冒烟测试及其边界记录在 `UPGRADE_NOTES_20261226.md`。
+Gradle Wrapper 版本见 `gradle/wrapper/gradle-wrapper.properties`。GitHub Actions 会在每次源码更新后执行 ARM64 原生引擎检查、Debug APK 构建、JVM 单元测试和 Android Lint，并生成源码、APK 与测试报告产物。请以对应提交的最新成功流水线产物为准；云端构建不等于真机验收。
 
 ## 统一维护范围
 
@@ -26,6 +26,12 @@ Gradle Wrapper 版本见 `gradle/wrapper/gradle-wrapper.properties`。本轮交�
 - `app/src/test/`：JVM 单元测试。
 - `gradle/`、`gradlew`、Gradle 配置：构建系统。
 - `UPGRADE_NOTES_20261226.md`：本次三大整阶段的累计修改与验证记录。
+
+### Security and privacy
+
+- 隐私保险箱文件使用 Android Keystore 管理的 AES-256-GCM 密钥加密保存；旧版明文保险箱文件会在打开时逐个迁移，并校验迁移前后的 SHA-256。
+- 应用 PIN 使用 PBKDF2-HMAC-SHA256 加盐保存；旧版 SHA-256 PIN 在验证成功后自动升级。
+- 文件覆写删除只属于应用层尽力处理；闪存、文件系统快照和底层存储可能保留旧数据，不能保证彻底不可恢复。
 
 ### Native 7-Zip process isolation
 
