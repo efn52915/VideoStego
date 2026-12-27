@@ -36,7 +36,7 @@ import kotlin.math.min
  * Video playback uses the app-owned Media3 playback layer backed by Android device codecs;
  * codec and container availability remains device-dependent.
  */
-@OptIn(UnstableApi::class)
+@UnstableApi
 class MediaViewerActivity : AppCompatActivity() {
     companion object {
         const val EXTRA_PATH = "com.example.videostego.extra.MEDIA_PATH"

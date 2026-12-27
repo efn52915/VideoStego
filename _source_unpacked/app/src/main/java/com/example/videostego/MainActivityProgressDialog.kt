@@ -13,7 +13,7 @@ import android.widget.TextView
 
 internal fun MainActivity.updateStegoProgressDialog(state: StegoTaskRuntime.Snapshot) {
     val activity = this
-        if (state.running && suppressStegoProgressDialog) return
+    if (state.running && suppressStegoProgressDialog) return
         if (state.terminal) {
             suppressStegoProgressDialog = false
             stegoProgressCancelPending = false

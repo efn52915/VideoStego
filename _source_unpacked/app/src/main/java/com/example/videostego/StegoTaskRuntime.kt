@@ -77,11 +77,12 @@ internal object StegoTaskRuntime {
                 val filter = IntentFilter(AppTaskControl.ACTION_CANCEL_STEGO_TASK).apply {
                     addAction(AppTaskControl.ACTION_PAUSE_STEGO_TASK)
                 }
-                if (Build.VERSION.SDK_INT >= 33) app.registerReceiver(cancelReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
-                else {
-                    @Suppress("DEPRECATION")
-                    app.registerReceiver(cancelReceiver, filter)
-                }
+                androidx.core.content.ContextCompat.registerReceiver(
+                    app,
+                    cancelReceiver,
+                    filter,
+                    androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED
+                )
                 receiverRegistered = true
             }
         }

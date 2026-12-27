@@ -1207,7 +1207,8 @@ internal var directoryScanPendingSnapshot: Pair<List<File>, Map<File, FileRowMet
             val uri = data?.data
             if (resultCode == RESULT_OK && uri != null) {
                 runCatching {
-                    contentResolver.takePersistableUriPermission(uri, data.flags and Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    val grantedFlags = data.flags and (Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+                    if (grantedFlags != 0) contentResolver.takePersistableUriPermission(uri, grantedFlags)
                 }
                 prefs.edit().putString("ui_background_uri", uri.toString()).apply()
                 recreate()

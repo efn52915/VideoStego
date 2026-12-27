@@ -27,7 +27,7 @@ import java.io.File
  * buffering, track selection and dispatch to the Android platform codec implementations.
  * This is a custom application playback engine, not a newly-written H.264/HEVC/AV1 codec.
  */
-@OptIn(UnstableApi::class)
+@UnstableApi
 internal class ProfessionalVideoEngine(
     context: Context,
     private val file: File,
