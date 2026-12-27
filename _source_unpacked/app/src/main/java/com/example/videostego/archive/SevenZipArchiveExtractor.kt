@@ -209,8 +209,8 @@ internal object SevenZipArchiveExtractor {
                 var entry = reader.nextEntry
                 while (entry != null) {
                     ArchiveSafetyPolicy.validateEntryCount(++count, "7Z 压缩包")
-                    if (entry.isAntiItem || entry.name.contains('\\\\') ||
-                        entry.name.contains('\\n') || entry.name.contains('\\r')) return null
+                    if (entry.isAntiItem || entry.name.contains('\\') ||
+                        entry.name.contains('\n') || entry.name.contains('\r')) return null
                     if (entry.hasWindowsAttributes) {
                         val attributes = entry.windowsAttributes
                         val unixType = (attributes ushr 16) and 0xF000
