@@ -133,6 +133,39 @@ jobs:
           echo '===== PDFBOX DEPENDENCY ====='
           ./gradlew :app:dependencyInsight --dependency pdfbox --configuration releaseRuntimeClasspath --no-daemon || true
 
+      - name: Install archive interoperability tools
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y bzip2 xz-utils unzip
+          if ! command -v 7zz >/dev/null 2>&1 && ! command -v 7z >/dev/null 2>&1; then
+            sudo apt-get install -y 7zip || sudo apt-get install -y p7zip-full
+          fi
+          command -v tar
+          command -v gzip
+          command -v bzip2
+          command -v xz
+          command -v 7zz || command -v 7z
+
+      - name: Run archive engine unit tests
+        shell: bash
+        env:
+          GRADLE_OPTS: -Xmx4096m -Dfile.encoding=UTF-8
+        run: |
+          chmod +x ./gradlew
+          ./gradlew :app:testDebugUnitTest --stacktrace --no-daemon
+
+      - name: Upload archive test reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: archive-engine-test-reports
+          path: |
+            app/build/test-results/testDebugUnitTest/**
+            app/build/reports/tests/testDebugUnitTest/**
+          if-no-files-found: warn
+
       - name: Build Debug APK
         env:
           GRADLE_OPTS: -Xmx4096m -Dfile.encoding=UTF-8
