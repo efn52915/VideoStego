@@ -12,30 +12,7 @@ permissions:
   contents: read
 
 jobs:
-  check:
-    runs-on: ubuntu-latest
-    outputs:
-      should_build: ${{ steps.filter.outputs.should_build }}
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 2
-
-      - id: filter
-        shell: bash
-        run: |
-          if [[ "${{ github.event_name }}" == "workflow_dispatch" ]]; then
-            echo "should_build=true" >> "$GITHUB_OUTPUT"
-          elif git diff-tree --no-commit-id --diff-filter=AM --name-only -r HEAD | grep -qiE '(^|/)[^/]+\.zip$|^\.github/workflows/build-debug\.yml
-            echo "should_build=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "Only deleted/non-zip change detected. Skip APK build."
-            echo "should_build=false" >> "$GITHUB_OUTPUT"
-          fi
-
   build:
-    needs: check
-    if: needs.check.outputs.should_build == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
