@@ -59,8 +59,8 @@ printf '%s\n' "$ELF_HEADER" | grep -q 'DYN'
 DEST="$ROOT/app/src/main/jniLibs/arm64-v8a"
 mkdir -p "$DEST"
 DYNAMIC_INFO="$("$TOOLCHAIN/llvm-readelf" -d "$LIBRARY")"
-printf '%s\\n' "$DYNAMIC_INFO"
-if printf '%s\\n' "$DYNAMIC_INFO" | grep -q 'libc++_shared.so'; then
+printf '%s\n' "$DYNAMIC_INFO"
+if printf '%s\n' "$DYNAMIC_INFO" | grep -q 'libc++_shared.so'; then
   CXX_SHARED=""
   while IFS= read -r candidate; do
     case "$candidate" in
@@ -72,7 +72,7 @@ if printf '%s\\n' "$DYNAMIC_INFO" | grep -q 'libc++_shared.so'; then
   install -m 0644 "$CXX_SHARED" "$DEST/libc++_shared.so"
 fi
 DYNAMIC_SYMBOLS="$("$TOOLCHAIN/llvm-readelf" --dyn-syms "$LIBRARY")"
-printf '%s\\n' "$DYNAMIC_SYMBOLS" | grep -q 'Java_com_example_videostego_archive_NativeSevenZipBridge_nativeRun'
+printf '%s\n' "$DYNAMIC_SYMBOLS" | grep -q 'Java_com_example_videostego_archive_NativeSevenZipBridge_nativeRun'
 install -m 0644 "$LIBRARY" "$DEST/libvideostego_7zip.so"
 "$TOOLCHAIN/llvm-size" "$DEST/libvideostego_7zip.so"
 sha256sum "$DEST/libvideostego_7zip.so" "$DEST/libc++_shared.so" 2>/dev/null || sha256sum "$DEST/libvideostego_7zip.so"
