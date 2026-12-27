@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <color name="brand_header">#142238</color>
+  <color name="brand_on_header">#FFFFFF</color>
+  <color name="brand_primary">#142238</color>
+  <color name="brand_on_primary">#FFFFFF</color>
+  <color name="brand_primary_container">#DCE8F8</color>
+  <color name="brand_on_primary_container">#172E4C</color>
+  <color name="brand_accent">#3478D4</color>
+  <color name="brand_on_accent">#FFFFFF</color>
+  <color name="brand_secondary_container">#DCE8F8</color>
+  <color name="brand_on_secondary_container">#142238</color>
+  <color name="brand_tertiary">#142238</color>
+  <color name="brand_outline">#8793A5</color>
+  <color name="surface_background">#F3F5F8</color>
+  <color name="on_surface">#1C1B1F</color>
+  <color name="launcher_icon_background">#071E57</color>
+</resources>
