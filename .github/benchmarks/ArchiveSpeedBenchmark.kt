@@ -135,7 +135,7 @@ internal object ArchiveSpeedBenchmark {
                 val samples = mutableListOf<Sample>()
                 repeat(4) { round ->
                     archive.delete()
-                    val label = if (round == 0) "预热" else "第$round次"
+                    val label = if (round == 0) "预热" else "第${round}次"
                     update("$name：正在创建（$label）")
                     val createMs = elapsed { create(archive) }
                     check(archive.isFile && archive.length() > 0L) { "$name 未生成归档" }
@@ -161,7 +161,7 @@ internal object ArchiveSpeedBenchmark {
                 repeat(4) { round ->
                     val destination = File(root, "$name-out-$round")
                     destination.deleteRecursively()
-                    update("$name：正在解压并校验（${if (round == 0) "预热" else "第$round次"}）")
+                    update("$name：正在解压并校验（${if (round == 0) "预热" else "第${round}次"}）")
                     val time = elapsed { RarArchiveExtractor.extract(archive, destination, null) }
                     expected.forEach { (filename, contents) ->
                         check(File(destination, filename).readText() == contents) { "$name 文件校验失败：$filename" }
