@@ -105,16 +105,17 @@ jobs:
           find . -type f \
             ! -path './app/build/*' \
             ! -path './.gradle/*' \
+            ! -path './.kotlin/*' \
             ! -path './build/*' \
             ! -name 'SOURCE_SHA256SUMS.txt' \
-            -print0 | sort -z | xargs -0 -r sha256sum | sed 's#  \\./#  #' > SOURCE_SHA256SUMS.txt
+            -print0 | sort -z | xargs -0 -r sha256sum | sed 's#  \./#  #' > SOURCE_SHA256SUMS.txt
 
       - name: Package complete source ZIP
         if: success()
         working-directory: _source_unpacked
         run: |
           zip -qr "$RUNNER_TEMP/VideoStego_完整源码.zip" . \
-            -x "./app/build/*" "./app/build/**" "./.gradle/*" "./.gradle/**"
+            -x "./app/build/*" "./app/build/**" "./.gradle/*" "./.gradle/**" "./.kotlin/*" "./.kotlin/**"
 
       - name: Upload complete source ZIP
         if: success()

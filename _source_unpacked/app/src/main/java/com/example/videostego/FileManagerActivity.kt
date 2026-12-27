@@ -4,6 +4,7 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.activity.OnBackPressedCallback
 import android.app.AlertDialog
 import android.app.ProgressDialog
+import android.annotation.SuppressLint
 import android.content.ClipData
 import android.content.Context
 import android.content.Intent
@@ -730,6 +731,7 @@ internal var directoryScanPendingSnapshot: Pair<List<File>, Map<File, FileRowMet
         return loaded
     }
 
+    @androidx.media3.common.util.UnstableApi
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         // Own every system Back gesture while this Activity is alive. This prevents the
@@ -870,6 +872,7 @@ internal var directoryScanPendingSnapshot: Pair<List<File>, Map<File, FileRowMet
      * The manifest now uses standard launch mode so normal browse and picker launches receive
      * separate Activity instances and cannot inherit one another's mode or selection state.
      */
+    @androidx.media3.common.util.UnstableApi
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         recordNavigationTrace("文件管理器收到新 Intent", "browse=${intent.getBooleanExtra("browse_mode", false)}; picker=${intent.getBooleanExtra("picker_mode", false)}; current=${navigationDiagnosticLabel(current)}")
@@ -1166,6 +1169,7 @@ internal var directoryScanPendingSnapshot: Pair<List<File>, Map<File, FileRowMet
     private val apkInstallerDelegate = lazy(LazyThreadSafetyMode.NONE) { FileManagerApkInstaller(this) }
     private val apkInstaller by apkInstallerDelegate
 
+    @androidx.media3.common.util.UnstableApi
     private fun buildUi() {
         buildFileManagerUi()
     }
@@ -1188,6 +1192,7 @@ internal var directoryScanPendingSnapshot: Pair<List<File>, Map<File, FileRowMet
             .onFailure { toast("无法打开系统目录授权：${it.message}") }
     }
 
+    @SuppressLint("WrongConstant") // The flags are explicitly masked to READ/WRITE grants before persistence.
     @Deprecated("Use the system document picker result")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
@@ -1207,7 +1212,8 @@ internal var directoryScanPendingSnapshot: Pair<List<File>, Map<File, FileRowMet
             val uri = data?.data
             if (resultCode == RESULT_OK && uri != null) {
                 runCatching {
-                    contentResolver.takePersistableUriPermission(uri, data.flags and Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    val grantedFlags = data.flags and (Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+                    if (grantedFlags != 0) contentResolver.takePersistableUriPermission(uri, grantedFlags)
                 }
                 prefs.edit().putString("ui_background_uri", uri.toString()).apply()
                 recreate()
@@ -2022,6 +2028,7 @@ internal var directoryScanPendingSnapshot: Pair<List<File>, Map<File, FileRowMet
             super.onBindViewHolder(h, position, payloads)
         }
 
+        @androidx.media3.common.util.UnstableApi
         override fun onBindViewHolder(h: Holder, position: Int) {
             this@FileManagerActivity.bindFileManagerRow(h, position)
         }
@@ -2049,6 +2056,7 @@ internal var directoryScanPendingSnapshot: Pair<List<File>, Map<File, FileRowMet
     }
 
     /** Single-file actions follow the fast, vertical context list used by professional archive managers. */
+    @androidx.media3.common.util.UnstableApi
     internal fun showFileContextMenu(file: File) {
         // Classification is filename-only here. ArchiveRegistry.detect() reads the source file
         // and is deliberately deferred until the user actually opens/tests the archive.
@@ -2743,6 +2751,7 @@ internal var directoryScanPendingSnapshot: Pair<List<File>, Map<File, FileRowMet
         }
     }
 
+    @androidx.media3.common.util.UnstableApi
     internal fun showMainMenu() {
         val anchor = mainMenuAnchor ?: return
         val popup = android.widget.PopupMenu(this, anchor)
@@ -2928,6 +2937,7 @@ internal var directoryScanPendingSnapshot: Pair<List<File>, Map<File, FileRowMet
         finish()
     }
 
+    @androidx.media3.common.util.UnstableApi
     private fun showMoreMenu() {
         val items = arrayOf(
             "返回上级目录", "刷新", "主页 / 快捷入口", "收藏当前目录", "收藏夹", "最近访问",
@@ -2979,6 +2989,7 @@ internal var directoryScanPendingSnapshot: Pair<List<File>, Map<File, FileRowMet
     }
 
     /** 手动输入绝对路径并跳转，便于深层目录定位。 */
+    @androidx.media3.common.util.UnstableApi
     private fun jumpToPathDialog() {
         inputDialog("转到路径", "输入绝对路径", current.absolutePath) { raw ->
             val path = raw.trim()
@@ -5634,6 +5645,7 @@ internal var directoryScanPendingSnapshot: Pair<List<File>, Map<File, FileRowMet
         }
     }
 
+    @androidx.media3.common.util.UnstableApi
     internal fun openArchiveDirect(file: File) {
         if (com.example.videostego.storage.PrivilegedStorageBridge.isRestrictedAndroidPath(file.absolutePath)) {
             withStagedRestrictedFile(file) { staged -> openArchiveDirect(staged) }
@@ -5726,6 +5738,7 @@ internal var directoryScanPendingSnapshot: Pair<List<File>, Map<File, FileRowMet
             .show().also { com.example.videostego.ui.fm.FmDialogFactory.applyTheme(it, this@FileManagerActivity) }
     }
 
+    @androidx.media3.common.util.UnstableApi
     internal fun openFile(file: File) {
         if (com.example.videostego.storage.PrivilegedStorageBridge.isRestrictedAndroidPath(file.absolutePath)) {
             withStagedRestrictedFile(file) { staged -> openFile(staged) }
@@ -5797,6 +5810,7 @@ internal var directoryScanPendingSnapshot: Pair<List<File>, Map<File, FileRowMet
         }
     }
 
+    @androidx.media3.common.util.UnstableApi
     internal fun showFavorites() {
         val paths = prefs.getStringSet("favorites", emptySet())?.toList().orEmpty().sorted()
         resolveExistingPaths(paths) { files -> showPathPicker("收藏夹", files.map { it.absolutePath }) }
@@ -5815,10 +5829,12 @@ internal var directoryScanPendingSnapshot: Pair<List<File>, Map<File, FileRowMet
         val paths = prefs.getString("recent", "")!!.split("\n").filter { it.isNotBlank() && it != file.absolutePath }.toMutableList()
         paths.add(0, file.absolutePath); prefs.edit().putString("recent", paths.take(40).joinToString("\n")).apply()
     }
+    @androidx.media3.common.util.UnstableApi
     private fun showRecent() {
         val paths = prefs.getString("recent", "").orEmpty().split("\n").filter { it.isNotBlank() }
         resolveExistingPaths(paths) { files -> showPathPicker("最近访问", files.map { it.absolutePath }) }
     }
+    @androidx.media3.common.util.UnstableApi
     private fun showPathPicker(title: String, paths: List<String>) {
         if (paths.isEmpty()) return toast("暂无记录")
         AlertDialog.Builder(this).setTitle(title).setItems(paths.map { File(it).name.ifBlank { it } }.toTypedArray()) { _, i ->
@@ -5837,6 +5853,7 @@ internal var directoryScanPendingSnapshot: Pair<List<File>, Map<File, FileRowMet
             } else openFile(file)
         }.show().also { com.example.videostego.ui.fm.FmDialogFactory.applyTheme(it, this@FileManagerActivity) }
     }
+    @androidx.media3.common.util.UnstableApi
     private fun showHome() {
         val base = Environment.getExternalStorageDirectory()
         val shortcutSpecs = listOf(

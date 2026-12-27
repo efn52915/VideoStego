@@ -77,10 +77,9 @@ class PersistentFileTaskWorker(context: Context, params: WorkerParameters) : Cor
             val state = result.outputData.getString(KEY_TASK_STATE)
             val terminal = when {
                 state == TASK_FAILED -> "失败"
-                result is Result.Success -> "成功"
-                result is Result.Retry -> "等待重试"
-                result is Result.Failure -> "失败"
-                else -> "未完成"
+                result.javaClass.simpleName == "Retry" -> "等待重试"
+                result.javaClass.simpleName == "Failure" -> "失败"
+                else -> "成功"
             }
             DiagnosticCenter.taskFinish(applicationContext, id.toString(), operation, terminal, startedAt)
             result

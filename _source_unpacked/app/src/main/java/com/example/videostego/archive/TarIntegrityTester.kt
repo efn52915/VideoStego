@@ -80,9 +80,16 @@ internal object TarIntegrityTester {
                 }
             }
             val drainBuffer = ByteArray(size)
+            var trailingBytes = 0L
             while (true) {
                 if (Thread.currentThread().isInterrupted) throw InterruptedException("用户取消了 TAR 完整性测试")
-                if (ArchiveReadPipeline.readChunk(outer, drainBuffer) < 0) break
+                val count = ArchiveReadPipeline.readChunk(outer, drainBuffer)
+                if (count < 0) break
+                val totalConsumed = bytesRead + trailingBytes
+                if (count.toLong() > ArchiveSafetyPolicy.MAX_CARRIER_PAYLOAD_BYTES - totalConsumed) {
+                    throw IOException("TAR 压缩流尾部展开数据超过安全上限")
+                }
+                trailingBytes += count.toLong()
             }
         }
         onProgress(entries, bytesRead, file.name)

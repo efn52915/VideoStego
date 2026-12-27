@@ -69,6 +69,7 @@ import kotlin.concurrent.thread
 
 
 /** Builds the file-manager view tree; Activity state remains owned by FileManagerActivity. */
+    @androidx.media3.common.util.UnstableApi
     internal fun FileManagerActivity.buildFileManagerUi() {
         val activity = this
         val buildStartedAt = android.os.SystemClock.elapsedRealtime()

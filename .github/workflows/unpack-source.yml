@@ -7,11 +7,6 @@ on:
         required: false
         type: boolean
         default: false
-  push:
-    branches:
-      - codex/source-unpack
-    paths:
-      - 归档优化整合源码-1.zip
 permissions:
   contents: write
   actions: write
