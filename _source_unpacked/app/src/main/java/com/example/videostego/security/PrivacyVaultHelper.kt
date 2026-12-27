@@ -33,7 +33,7 @@ internal object PrivacyVaultHelper {
         }
         val destDir = vaultDir(activity)
         val target = uniqueFile(destDir, file.name)
-        val temp = File(destDir, ".vault-tmp-\${UUID.randomUUID()}")
+        val temp = File(destDir, ".vault-tmp-${UUID.randomUUID()}")
         val dlg = AlertDialog.Builder(activity)
             .setTitle("正在加密并移入隐私保险箱...")
             .setMessage(file.name)
@@ -95,10 +95,10 @@ internal object PrivacyVaultHelper {
                     Toast.makeText(activity, "隐私保险箱为空（长按文件可移入）", Toast.LENGTH_SHORT).show()
                 } else {
                     val labels = files.map {
-                        "\${it.name}\n\${Formatter.formatFileSize(activity, it.length())}"
+                        "${it.name}\n${Formatter.formatFileSize(activity, it.length())}"
                     }.toTypedArray()
                     AlertDialog.Builder(activity)
-                        .setTitle("隐私保险箱（\${files.size} 项，已加密）")
+                        .setTitle("隐私保险箱（${files.size} 项，已加密）")
                         .setItems(labels) { _, idx ->
                             val chosen = files[idx]
                             val ops = arrayOf("还原到 Download 目录", "安全粉碎删除（不可恢复）")
@@ -130,7 +130,7 @@ internal object PrivacyVaultHelper {
         val dl = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
         if (!dl.exists()) dl.mkdirs()
         val dest = uniqueFile(dl, vaultFile.name)
-        val temp = File(dl, ".vault-restore-\${UUID.randomUUID()}")
+        val temp = File(dl, ".vault-restore-${UUID.randomUUID()}")
         thread(name = "fm-vault-out") {
             val result = runCatching {
                 if (PrivacyVaultCrypto.isEncrypted(vaultFile)) {
@@ -146,7 +146,7 @@ internal object PrivacyVaultHelper {
             activity.runOnUiThread {
                 Toast.makeText(
                     activity,
-                    if (result.isSuccess) "已解密还原至 Download/\${dest.name}" else "还原失败，保险箱原文件已保留",
+                    if (result.isSuccess) "已解密还原至 Download/${dest.name}" else "还原失败，保险箱原文件已保留",
                     Toast.LENGTH_LONG
                 ).show()
             }
@@ -161,7 +161,7 @@ internal object PrivacyVaultHelper {
         val ext = if (dot > 0) name.substring(dot) else ""
         var i = 1
         while (candidate.exists()) {
-            candidate = File(dir, "\${base}_$i$ext")
+            candidate = File(dir, "${base}_$i$ext")
             i++
         }
         return candidate
@@ -265,10 +265,10 @@ internal object PrivacyVaultCrypto {
     fun encryptLegacyInPlace(file: File) {
         if (isEncrypted(file)) return
         val parent = file.parentFile ?: error("Vault file has no parent")
-        val encryptedTemp = File(parent, ".vault-tmp-\${UUID.randomUUID()}")
+        val encryptedTemp = File(parent, ".vault-tmp-${UUID.randomUUID()}")
         try {
             encrypt(file, encryptedTemp)
-            val verificationTemp = File(parent, ".vault-tmp-\${UUID.randomUUID()}")
+            val verificationTemp = File(parent, ".vault-tmp-${UUID.randomUUID()}")
             try {
                 decrypt(encryptedTemp, verificationTemp)
                 check(verificationTemp.length() == file.length()) { "Legacy vault migration size mismatch" }
