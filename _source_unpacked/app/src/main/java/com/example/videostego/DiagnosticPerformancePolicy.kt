@@ -28,7 +28,7 @@ internal object DiagnosticPerformancePolicy {
 
     fun severity(lowSystemMemory: Boolean, availableInternalBytes: Long): String = when {
         lowSystemMemory -> "ERROR"
-        availableInternalBytes in 1 until ERROR_STORAGE_BYTES -> "ERROR"
+        availableInternalBytes in 0 until ERROR_STORAGE_BYTES -> "ERROR"
         availableInternalBytes in ERROR_STORAGE_BYTES until WARN_STORAGE_BYTES -> "WARN"
         else -> "INFO"
     }

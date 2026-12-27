@@ -26,6 +26,6 @@ class DiagnosticPerformancePolicyTest {
         assertEquals("ERROR", DiagnosticPerformancePolicy.severity(false, 64L * 1024L * 1024L))
         assertEquals("WARN", DiagnosticPerformancePolicy.severity(false, 256L * 1024L * 1024L))
         assertEquals("INFO", DiagnosticPerformancePolicy.severity(false, 2L * 1024L * 1024L * 1024L))
-        assertEquals("INFO", DiagnosticPerformancePolicy.severity(false, 0L))
+        assertEquals("ERROR", DiagnosticPerformancePolicy.severity(false, 0L))
     }
 }
