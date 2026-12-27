@@ -5,7 +5,7 @@ import java.io.File
 import java.io.FileOutputStream
 import java.io.FilterInputStream
 import java.io.IOException
-import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 import org.apache.commons.compress.archivers.tar.TarArchiveEntry
 import org.apache.commons.compress.archivers.tar.TarArchiveOutputStream
 import org.junit.Assert.assertEquals
@@ -46,7 +46,7 @@ class TarArchiveCatalogTest {
             val archive = File(root, "cancel.tar")
             TarArchiveOutputStream(FileOutputStream(archive)).use { tar ->
                 repeat(3) { index ->
-                    val payload = ByteArray(128) { index.toByte() }
+                    val payload = ByteArray(4 * 1024 * 1024) { index.toByte() }
                     val entry = TarArchiveEntry("entry-$index.bin").apply { size = payload.size.toLong() }
                     tar.putArchiveEntry(entry)
                     tar.write(payload)
@@ -55,14 +55,12 @@ class TarArchiveCatalogTest {
                 tar.finish()
             }
 
-            val cancelled = AtomicBoolean(false)
+            val checks = AtomicInteger(0)
             val failure = runCatching {
-                TarArchiveCatalog.list(archive, 64 * 1024) {
-                    if (cancelled.getAndSet(true)) true else false
-                }
+                TarArchiveCatalog.list(archive, 64 * 1024) { checks.incrementAndGet() >= 3 }
             }.exceptionOrNull()
-            // The callback is checked before the first entry; a true callback must abort
-            // without returning a partial catalog.
+            // The first check admits the entry and the second admits one read; the third
+            // check must interrupt the same large entry before the scan consumes it all.
             assertTrue(failure is InterruptedException)
         } finally {
             root.deleteRecursively()
