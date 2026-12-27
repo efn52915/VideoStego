@@ -7,8 +7,8 @@ on:
       - .github/workflows/android-ci.yml
       - _source_unpacked/app/src/**
       - _source_unpacked/app/build.gradle.kts
-permissions:
-  contents: read
+      - _source_unpacked/tools/zip4j-aes-patch/**
+      - _source_unpacked/app/libs/zip4j-2.11.5.jar
 jobs:
   android:
     runs-on: ubuntu-latest
@@ -27,6 +27,11 @@ jobs:
           test -n "$SDKMANAGER"
           yes | "$SDKMANAGER" --licenses >/dev/null
           "$SDKMANAGER" --install "platforms;android-36" "build-tools;36.0.0" "platform-tools"
+      - name: Rebuild bundled Zip4j AES engine
+        working-directory: _source_unpacked
+        run: |
+          chmod +x ./tools/zip4j-aes-patch/rebuild.sh
+          ./tools/zip4j-aes-patch/rebuild.sh
       - name: Build debug APK and run JVM tests
         working-directory: _source_unpacked
         run: |
