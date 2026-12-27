@@ -16,6 +16,8 @@ internal object NativeSevenZipRunner {
     fun canCreate(context: Context?, sources: List<File>, password: CharArray?, splitSizeBytes: Long?,
         method: org.apache.commons.compress.archivers.sevenz.SevenZMethod): Boolean {
         if (context == null || Build.SUPPORTED_ABIS.firstOrNull() != "arm64-v8a") return false
+        val bundledEngine = runCatching { context.assets.open("native/arm64-v8a/7zz").use { true } }.getOrDefault(false)
+        if (!bundledEngine) return false
         if (!password.isNullOrEmpty() || splitSizeBytes != null || sources.isEmpty()) return false
         if (method != org.apache.commons.compress.archivers.sevenz.SevenZMethod.LZMA2) return false
         val parent = sources.first().canonicalFile.parentFile ?: return false
@@ -95,7 +97,7 @@ internal object NativeSevenZipRunner {
         if (!directory.exists() && !directory.mkdirs()) throw IOException("无法创建原生引擎目录")
         val target = File(directory, "7zz")
         if (target.isFile && target.length() > 0L && target.canExecute()) return target
-        val temporary = File(directory, ".7zz.\${UUID.randomUUID()}.tmp")
+        val temporary = File(directory, ".7zz.${UUID.randomUUID()}.tmp")
         try {
             context.assets.open("native/arm64-v8a/7zz").use { input ->
                 FileOutputStream(temporary).use { output -> input.copyTo(output); output.fd.sync() }
