@@ -731,6 +731,7 @@ internal var directoryScanPendingSnapshot: Pair<List<File>, Map<File, FileRowMet
         return loaded
     }
 
+    @androidx.media3.common.util.UnstableApi
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         // Own every system Back gesture while this Activity is alive. This prevents the
@@ -871,6 +872,7 @@ internal var directoryScanPendingSnapshot: Pair<List<File>, Map<File, FileRowMet
      * The manifest now uses standard launch mode so normal browse and picker launches receive
      * separate Activity instances and cannot inherit one another's mode or selection state.
      */
+    @androidx.media3.common.util.UnstableApi
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         recordNavigationTrace("文件管理器收到新 Intent", "browse=${intent.getBooleanExtra("browse_mode", false)}; picker=${intent.getBooleanExtra("picker_mode", false)}; current=${navigationDiagnosticLabel(current)}")
