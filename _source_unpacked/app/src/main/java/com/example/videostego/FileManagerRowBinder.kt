@@ -78,6 +78,7 @@ private fun FileManagerActivity.applyThumbnailScaleType(iconView: android.widget
 }
 
 /** One activation path for the thumbnail/icon and the rest of a row. */
+@androidx.media3.common.util.UnstableApi
 private fun FileManagerActivity.activateFileManagerRow(file: File, isDirectory: Boolean) {
     if (pickerMode) {
         if (isDirectory) {
