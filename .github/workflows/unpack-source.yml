@@ -5,7 +5,6 @@ on:
     branches:
       - codex/source-unpack
     paths:
-      - .github/workflows/unpack-source.yml
       - 归档优化整合源码-1.zip
 permissions:
   contents: write

@@ -1,5 +1,5 @@
 name: Android source verification
-# Rebuild native/archive engines, run JVM tests and lint, then publish APK/source artifacts.
+# Verify the current extracted project tree on every source refresh.
 on:
   workflow_dispatch:
   push:
