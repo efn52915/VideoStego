@@ -400,7 +400,7 @@ class DiagnosticsActivity : Activity() {
             Toast.makeText(this, "已复制", Toast.LENGTH_SHORT).show()
         }
         actions.addView(action("复制记录") { copy("诊断记录", entry.raw.trim()) }, LinearLayout.LayoutParams(0, dp(48), 1f))
-        val stack = entry.raw.substringAfter("stackTrace=\\n", "")
+        val stack = entry.raw.substringAfter("stackTrace=\n", "")
         if (stack.isNotBlank()) actions.addView(action("复制堆栈") { copy("异常堆栈", stack.trim()) }, LinearLayout.LayoutParams(0, dp(48), 1f))
         actions.addView(action("关闭") { dialog.dismiss() }, LinearLayout.LayoutParams(0, dp(48), 1f))
         root.addView(actions)
