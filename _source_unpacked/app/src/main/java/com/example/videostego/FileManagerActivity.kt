@@ -2747,6 +2747,7 @@ internal var directoryScanPendingSnapshot: Pair<List<File>, Map<File, FileRowMet
         }
     }
 
+    @androidx.media3.common.util.UnstableApi
     internal fun showMainMenu() {
         val anchor = mainMenuAnchor ?: return
         val popup = android.widget.PopupMenu(this, anchor)
@@ -2932,6 +2933,7 @@ internal var directoryScanPendingSnapshot: Pair<List<File>, Map<File, FileRowMet
         finish()
     }
 
+    @androidx.media3.common.util.UnstableApi
     private fun showMoreMenu() {
         val items = arrayOf(
             "返回上级目录", "刷新", "主页 / 快捷入口", "收藏当前目录", "收藏夹", "最近访问",
@@ -5804,6 +5806,7 @@ internal var directoryScanPendingSnapshot: Pair<List<File>, Map<File, FileRowMet
         }
     }
 
+    @androidx.media3.common.util.UnstableApi
     internal fun showFavorites() {
         val paths = prefs.getStringSet("favorites", emptySet())?.toList().orEmpty().sorted()
         resolveExistingPaths(paths) { files -> showPathPicker("收藏夹", files.map { it.absolutePath }) }
@@ -5822,6 +5825,7 @@ internal var directoryScanPendingSnapshot: Pair<List<File>, Map<File, FileRowMet
         val paths = prefs.getString("recent", "")!!.split("\n").filter { it.isNotBlank() && it != file.absolutePath }.toMutableList()
         paths.add(0, file.absolutePath); prefs.edit().putString("recent", paths.take(40).joinToString("\n")).apply()
     }
+    @androidx.media3.common.util.UnstableApi
     private fun showRecent() {
         val paths = prefs.getString("recent", "").orEmpty().split("\n").filter { it.isNotBlank() }
         resolveExistingPaths(paths) { files -> showPathPicker("最近访问", files.map { it.absolutePath }) }
@@ -5845,6 +5849,7 @@ internal var directoryScanPendingSnapshot: Pair<List<File>, Map<File, FileRowMet
             } else openFile(file)
         }.show().also { com.example.videostego.ui.fm.FmDialogFactory.applyTheme(it, this@FileManagerActivity) }
     }
+    @androidx.media3.common.util.UnstableApi
     private fun showHome() {
         val base = Environment.getExternalStorageDirectory()
         val shortcutSpecs = listOf(
