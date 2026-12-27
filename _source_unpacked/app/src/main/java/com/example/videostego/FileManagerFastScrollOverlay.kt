@@ -34,6 +34,10 @@ internal class FileManagerFastScrollOverlay(
     private val mutedColor: () -> Int
 ) : View(context) {
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val textPaint = TextPaint(Paint.ANTI_ALIAS_FLAG)
+    private val thumbRect = RectF()
+    private val bubbleRect = RectF()
+    private val scrollMetricBuffer = IntArray(3)
     private val hideHandler = Handler(Looper.getMainLooper())
     private var dragging = false
     private var previewName = ""
@@ -63,11 +67,11 @@ internal class FileManagerFastScrollOverlay(
         dragging = false
     }
 
-    private fun scrollMetrics(): Triple<Int, Int, Int> = Triple(
-        recyclerView.computeVerticalScrollRange(),
-        recyclerView.computeVerticalScrollExtent(),
-        recyclerView.computeVerticalScrollOffset()
-    )
+    private fun scrollMetrics(): IntArray = scrollMetricBuffer.apply {
+        this[0] = recyclerView.computeVerticalScrollRange()
+        this[1] = recyclerView.computeVerticalScrollExtent()
+        this[2] = recyclerView.computeVerticalScrollOffset()
+    }
 
     fun refresh() {
         if (!isEnabled() || itemCount() < 2) {
@@ -113,7 +117,8 @@ internal class FileManagerFastScrollOverlay(
         val thumbTop = top + (trackHeight - thumbHeight) * fraction
         val right = (width - dp(9)).toFloat()
         val left = (right - dp(13)).coerceAtLeast(0f)
-        return RectF(left, thumbTop, right, thumbTop + thumbHeight)
+        thumbRect.set(left, thumbTop, right, thumbTop + thumbHeight)
+        return thumbRect
     }
 
     override fun onDraw(canvas: Canvas) {
@@ -138,7 +143,9 @@ internal class FileManagerFastScrollOverlay(
         val bubbleLeft = (bubbleRight - bubbleWidth).coerceAtLeast(0f)
         val bubbleTop = (thumb.centerY() - bubbleHeight / 2f)
             .coerceIn(dp(4).toFloat(), (height - bubbleHeight - dp(4)).coerceAtLeast(dp(4).toFloat()).toFloat())
-        val bubble = RectF(bubbleLeft, bubbleTop, bubbleRight, bubbleTop + bubbleHeight)
+        val bubble = bubbleRect.apply {
+            set(bubbleLeft, bubbleTop, bubbleRight, bubbleTop + bubbleHeight)
+        }
         paint.color = surfaceColor()
         canvas.drawRoundRect(bubble, dp(10).toFloat(), dp(10).toFloat(), paint)
         paint.style = Paint.Style.STROKE
@@ -150,8 +157,9 @@ internal class FileManagerFastScrollOverlay(
         paint.textSize = sp(12f)
         val name = previewName.ifBlank { "文件列表" }
         val availWidth = (bubble.width().toFloat() - dp(18).toFloat()).coerceAtLeast(dp(24).toFloat())
+        textPaint.set(paint)
         val clippedName = TextUtils.ellipsize(
-            name, TextPaint(paint),
+            name, textPaint,
             availWidth,
             TextUtils.TruncateAt.END
         ).toString()
