@@ -24,28 +24,51 @@ internal object ArchiveSpeedBenchmark {
     private val rar4Fixture = "UmFyIRoHAM+QcwAADQAAAAAAAAAJl3QggCkABwAAAAcAAAACun0Zem4DYz0dMAkAIAAAAEZJTEUxLlRYVGZpbGUxDQo8d3QggCkABwAAAAcAAAAC48NfeHEDYz0dMAkAIAAAAEZJTEUyLlRYVGZpbGUyDQrEPXsAQAcA"
     private val rar5Fixture = "UmFyIRoHAQDz4YLrCwEFBwAGAQGAgIAATS800SUCAwuHAASHACC6fRl6gAAACU ZJTEUxLlRYVAoDAgDwWYPlessBZmlsZTENCqOo3u8lAgMLhwAEhwAg48NfeIAAAAlGSUxFMi5UWFQKAwIAd+2G5XrLAWZpbGUyDQodd1ZRAwUEAA==".replace(" ", "")
 
+    private val testSizes = longArrayOf(
+        128L * 1024 * 1024,
+        512L * 1024 * 1024,
+        2L * 1024 * 1024 * 1024,
+        4L * 1024 * 1024 * 1024
+    )
+
     fun show(activity: Activity) {
-        AlertDialog.Builder(activity).setTitle("归档速度测试")
-            .setMessage("测试 ZIP、7Z、TAR、TAR.GZ、TAR.BZ2、TAR.XZ 的创建与解压；另测试 RAR4、RAR5 解压兼容性。使用约 16 MiB 临时数据，自动校验文件并清理，不会改动你的原文件。RAR 当前仅支持解压，因此不测试创建。")
+        val labels = arrayOf("快速测试 · 128MB", "标准测试 · 512MB", "大型测试 · 2GB", "极限测试 · 4GB（上限）")
+        val chooser = AlertDialog.Builder(activity)
+            .setTitle("归档速度测试")
+            .setMessage("选择本次测试数据量。将测试 ZIP、7Z、TAR 系列创建与解压，以及 RAR4/RAR5 解压兼容性。开始前检查可用空间；临时文件自动清理，不会改动原文件。4GB 为最高上限。")
+            .setSingleChoiceItems(labels, 1, null)
             .setNegativeButton("取消", null)
-            .setPositiveButton("开始测试") { _, _ -> start(activity) }.show()
+            .setPositiveButton("开始测试", null)
+            .create()
+        chooser.setOnShowListener {
+            chooser.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                val selected = chooser.listView.checkedItemPosition.coerceIn(0, testSizes.lastIndex)
+                chooser.dismiss()
+                start(activity, testSizes[selected])
+            }
+        }
+        chooser.show()
     }
 
-    private fun start(activity: Activity) {
+    private fun start(activity: Activity, sizeBytes: Long) {
+        val cancelled = AtomicBoolean(false)
         val dialog = ProgressDialog(activity).apply {
             setTitle("归档速度测试"); setMessage("正在准备…")
-            setProgressStyle(ProgressDialog.STYLE_SPINNER); setCancelable(false); show()
+            setProgressStyle(ProgressDialog.STYLE_SPINNER); setCancelable(true); show()
+            setOnCancelListener { cancelled.set(true) }
         }
         Thread({
             val result = runCatching {
-                execute(activity.applicationContext) { message ->
-                    activity.runOnUiThread { if (!activity.isFinishing) dialog.setMessage(message) }
+                execute(activity.applicationContext, sizeBytes, cancelled) { message ->
+                    activity.runOnUiThread { if (!activity.isFinishing && !cancelled.get()) dialog.setMessage(message) }
                 }
             }
             activity.runOnUiThread {
                 if (activity.isFinishing) return@runOnUiThread
-                dialog.dismiss()
-                result.onSuccess { report ->
+                if (dialog.isShowing) dialog.dismiss()
+                if (cancelled.get()) {
+                    Toast.makeText(activity, "测试已取消，临时文件已清理", Toast.LENGTH_LONG).show()
+                } else result.onSuccess { report ->
                     AlertDialog.Builder(activity).setTitle("速度测试完成").setMessage(report)
                         .setPositiveButton("复制结果") { _, _ ->
                             val clipboard = activity.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
@@ -80,26 +103,44 @@ internal object ArchiveSpeedBenchmark {
         return ((System.nanoTime() - start) / 1_000_000L).coerceAtLeast(1L)
     }
 
-    private fun execute(context: Context, update: (String) -> Unit): String {
-        val root = File(context.cacheDir.canonicalFile, "archive-speed-${System.nanoTime()}")
+    private fun execute(
+        context: Context,
+        sizeBytes: Long,
+        cancelled: AtomicBoolean,
+        update: (String) -> Unit
+    ): String {
+        require(sizeBytes in testSizes.first()..testSizes.last()) { "测试数据量超出允许范围（最高 4GB）" }
+        fun checkCancelled() {
+            if (cancelled.get()) throw InterruptedException("测试已取消")
+        }
+        val parent = context.cacheDir.canonicalFile
+        val requiredBytes = sizeBytes * 3L + 512L * 1024 * 1024
+        check(parent.usableSpace >= requiredBytes) {
+            "可用空间不足。当前档位至少需要约 ${requiredBytes / (1024L * 1024 * 1024)}GB 可用空间，请清理空间或选择较小档位。"
+        }
+        val root = File(parent, "archive-speed-${System.nanoTime()}")
         check(root.mkdirs()) { "无法创建临时测试目录" }
         try {
             val sources = (0 until 8).map { index ->
+                checkCancelled()
                 File(root, "speed-$index.bin").also { file ->
                     file.outputStream().buffered().use { output ->
                         val buffer = ByteArray(256 * 1024)
-                        var offset = 0
-                        repeat(8) {
-                            for (i in buffer.indices) {
-                                val position = offset + i
-                                buffer[i] = if (position % 4096 < 3072) {
-                                    ((position / 17 + index * 11) % 31).toByte()
+                        val fileBytes = sizeBytes / 8L
+                        var offset = 0L
+                        while (offset < fileBytes) {
+                            checkCancelled()
+                            val count = minOf(buffer.size.toLong(), fileBytes - offset).toInt()
+                            for (i in 0 until count) {
+                                val position = offset + i.toLong()
+                                buffer[i] = if (position % 4096L < 3072L) {
+                                    ((position / 17L + index * 11L) % 31L).toByte()
                                 } else {
-                                    ((position * 73 + position / 101 + index * 29 + (position ushr 7)) and 255).toByte()
+                                    ((position * 73L + position / 101L + index * 29L + (position ushr 7)) and 255L).toByte()
                                 }
                             }
-                            output.write(buffer)
-                            offset += buffer.size
+                            output.write(buffer, 0, count)
+                            offset += count.toLong()
                         }
                     }
                 }
@@ -134,16 +175,19 @@ internal object ArchiveSpeedBenchmark {
                 val archive = File(root, "$name.$extension")
                 val samples = mutableListOf<Sample>()
                 repeat(4) { round ->
+                    checkCancelled()
                     archive.delete()
                     val label = if (round == 0) "预热" else "第${round}次"
                     update("$name：正在创建（$label）")
                     val createMs = elapsed { create(archive) }
+                    checkCancelled()
                     check(archive.isFile && archive.length() > 0L) { "$name 未生成归档" }
                     val archiveSize = archive.length()
                     val destination = File(root, "$name-out-$round")
                     destination.deleteRecursively()
                     update("$name：正在解压并校验（$label）")
                     val extractMs = elapsed { extract(archive, destination) }
+                    checkCancelled()
                     verifyOutput(destination)
                     destination.deleteRecursively()
                     if (round > 0) samples += Sample(createMs, extractMs, archiveSize)
@@ -159,6 +203,7 @@ internal object ArchiveSpeedBenchmark {
                 val expected = mapOf("FILE1.TXT" to "file1\r\n", "FILE2.TXT" to "file2\r\n")
                 val samples = mutableListOf<Sample>()
                 repeat(4) { round ->
+                    checkCancelled()
                     val destination = File(root, "$name-out-$round")
                     destination.deleteRecursively()
                     update("$name：正在解压并校验（${if (round == 0) "预热" else "第${round}次"}）")
@@ -175,6 +220,7 @@ internal object ArchiveSpeedBenchmark {
             }
 
             try {
+                checkCancelled()
                 measureRoundTrip("ZIP", "zip",
                     { archive -> Zip4jArchiveCreator.create(archive, sources, 1, null) },
                     { archive, destination -> Zip4jArchiveReader.extract(archive, destination, null) })
@@ -209,7 +255,8 @@ internal object ArchiveSpeedBenchmark {
             return buildString {
                 appendLine("归档速度测试结果")
                 appendLine("设备：${Build.MANUFACTURER} ${Build.MODEL}；Android ${Build.VERSION.RELEASE}（API ${Build.VERSION.SDK_INT}）")
-                appendLine("测试数据：8 个文件，共 ${totalBytes / (1024 * 1024)} MiB；每种格式预热 1 次、正式测试 3 次，取中位数")
+                appendLine("测试数据：8 个文件，共 ${totalBytes / (1024 * 1024)} MiB；每种支持创建的格式预热 1 次、正式测试 3 次，取中位数")
+                appendLine("测试档位上限：4GB；开始前按源文件、归档文件和解压文件预估所需空间。")
                 results.forEach { result ->
                     val extraction = result.samples.map { it.extractMs }.sorted()[1]
                     appendLine()
