@@ -223,6 +223,167 @@ jobs:
             git push origin HEAD:main
           fi
 
+      - name: Add ZIP64 large-file and ARM64 device regression tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+          import zipfile, os
+          p = Path("app/build.gradle.kts")
+          s = p.read_text(encoding="utf-8")
+          runner = '        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"'
+          if runner not in s:
+              marker = '        targetSdk = 34 // Keep the confirmed Android 14 target baseline.\n'
+              if marker not in s: raise SystemExit("Android targetSdk marker not found")
+              s = s.replace(marker, marker + runner + "\n", 1)
+          deps = '''    androidTestImplementation("androidx.test:runner:1.6.2")
+              androidTestImplementation("androidx.test.ext:junit:1.2.1")
+          '''
+          if 'androidTestImplementation("androidx.test:runner' not in s:
+              marker = '    testImplementation(libs.junit)\n'
+              if marker not in s: raise SystemExit("JUnit dependency marker not found")
+              s = s.replace(marker, deps + marker, 1)
+          p.write_text(s, encoding="utf-8")
+
+          zip_test = r'''package com.example.videostego.archive
+
+          import java.io.File
+          import java.io.RandomAccessFile
+          import org.junit.Assert.assertEquals
+          import org.junit.Assert.assertTrue
+          import org.junit.Rule
+          import org.junit.Test
+          import org.junit.rules.TemporaryFolder
+
+          class Zip64LargeFileMetadataTest {
+              @get:Rule val temporary = TemporaryFolder()
+
+              private fun u16(out: RandomAccessFile, value: Long) {
+                  out.write((value and 0xff).toInt())
+                  out.write(((value ushr 8) and 0xff).toInt())
+              }
+              private fun u32(out: RandomAccessFile, value: Long) {
+                  repeat(4) { shift -> out.write(((value ushr (shift * 8)) and 0xff).toInt()) }
+              }
+              private fun u64(out: RandomAccessFile, value: Long) {
+                  repeat(8) { shift -> out.write(((value ushr (shift * 8)) and 0xff).toInt()) }
+              }
+
+              /** A valid sparse ZIP64 layout: a 4-GiB+1 stored entry with no physical payload allocation. */
+              private fun createSparseZip64(file: File, payloadSize: Long) {
+                  val name = "large.bin".toByteArray(Charsets.UTF_8)
+                  RandomAccessFile(file, "rw").use { out ->
+                      out.setLength(0L)
+                      u32(out, 0x04034b50L); u16(out, 45); u16(out, 8); u16(out, 0)
+                      u16(out, 0); u16(out, 0); u32(out, 0)
+                      u32(out, 0xffffffffL); u32(out, 0xffffffffL)
+                      u16(out, name.size.toLong()); u16(out, 20)
+                      out.write(name); u16(out, 1); u16(out, 16)
+                      u64(out, payloadSize); u64(out, payloadSize)
+                      val payloadStart = out.filePointer
+                      out.seek(Math.addExact(payloadStart, payloadSize))
+                      u32(out, 0x08074b50L); u32(out, 0)
+                      u64(out, payloadSize); u64(out, payloadSize)
+                      val centralOffset = out.filePointer
+                      u32(out, 0x02014b50L); u16(out, 45); u16(out, 45); u16(out, 8)
+                      u16(out, 0); u16(out, 0); u32(out, 0)
+                      u32(out, 0xffffffffL); u32(out, 0xffffffffL)
+                      u16(out, name.size.toLong()); u16(out, 28); u16(out, 0)
+                      u16(out, 0); u16(out, 0); u32(out, 0); u32(out, 0xffffffffL)
+                      out.write(name); u16(out, 1); u16(out, 24)
+                      u64(out, payloadSize); u64(out, payloadSize); u64(out, 0)
+                      val centralSize = out.filePointer - centralOffset
+                      val zip64EndOffset = out.filePointer
+                      u32(out, 0x06064b50L); u64(out, 44)
+                      u16(out, 45); u16(out, 45); u32(out, 0); u32(out, 0)
+                      u64(out, 1); u64(out, 1); u64(out, centralSize); u64(out, centralOffset)
+                      u32(out, 0x07064b50L); u32(out, 0); u64(out, zip64EndOffset); u32(out, 1)
+                      u32(out, 0x06054b50L); u16(out, 0); u16(out, 0)
+                      u16(out, 0xffff); u16(out, 0xffff)
+                      u32(out, 0xffffffffL); u32(out, 0xffffffffL); u16(out, 0)
+                  }
+              }
+
+              @Test
+              fun readsSingleEntrySizeBeyondFourGiBWithoutTruncation() {
+                  val size = 4_294_967_297L
+                  val archive = File(temporary.root, "sparse-over-4gib.zip")
+                  createSparseZip64(archive, size)
+                  assertTrue("fixture must exceed the classic ZIP size boundary", archive.length() > 4_294_967_295L)
+                  val entries = Zip4jArchiveReader.list(archive)
+                  assertEquals(1, entries.size)
+                  assertEquals("large.bin", entries.single().name)
+                  assertEquals("ZIP64 size must remain a signed 64-bit value", size, entries.single().size)
+              }
+          }
+          '''
+          zip_path = Path("app/src/test/java/com/example/videostego/archive/Zip64LargeFileMetadataTest.kt")
+          zip_path.parent.mkdir(parents=True, exist_ok=True)
+          zip_path.write_text(zip_test, encoding="utf-8")
+
+          device_test = r'''package com.example.videostego.archive
+
+          import android.os.Build
+          import androidx.test.ext.junit.runners.AndroidJUnit4
+          import androidx.test.platform.app.InstrumentationRegistry
+          import java.io.File
+          import org.junit.Assert.assertArrayEquals
+          import org.junit.Assert.assertTrue
+          import org.junit.Assume.assumeTrue
+          import org.junit.Test
+          import org.junit.runner.RunWith
+
+          @RunWith(AndroidJUnit4::class)
+          class NativeSevenZipDeviceSmokeTest {
+              @Test
+              fun arm64NativeEngineCreatesAndExtractsRealArchiveOnDevice() {
+                  val context = InstrumentationRegistry.getInstrumentation().targetContext
+                  assumeTrue("This native smoke test requires an ARM64 Android device", Build.SUPPORTED_ABIS.contains("arm64-v8a"))
+                  assertTrue("APK must contain libvideostego_7zip.so", NativeSevenZipBridge.isAvailable(context))
+                  val root = File(context.cacheDir, "native-7zip-device-" + System.nanoTime()).apply { mkdirs() }
+                  try {
+                      val payload = ByteArray(2 * 1024 * 1024) { index -> ((index * 73 + index / 29 + (index ushr 5)) and 0xff).toByte() }
+                      val source = File(root, "device-smoke.bin").apply { writeBytes(payload) }
+                      val archive = File(root, "device-smoke.7z")
+                      NativeSevenZipRunner.create(
+                          context, listOf(source), archive, source.length(), 2, false, 1,
+                          { false }, { _, _, _, _ -> }
+                      )
+                      assertTrue("Native 7-Zip did not create an archive", archive.isFile && archive.length() > 0L)
+                      val destination = File(root, "extracted")
+                      NativeSevenZipRunner.extract(
+                          context, archive, destination, source.length(), 1, 2,
+                          { false }, { _, _, _ -> }
+                      )
+                      assertArrayEquals(payload, File(destination, source.name).readBytes())
+                  } finally {
+                      root.deleteRecursively()
+                  }
+              }
+          }
+          '''
+          device_path = Path("app/src/androidTest/java/com/example/videostego/archive/NativeSevenZipDeviceSmokeTest.kt")
+          device_path.parent.mkdir(parents=True, exist_ok=True)
+          device_path.write_text(device_test, encoding="utf-8")
+
+          zip_file = next(Path(".").glob("*.zip"))
+          temp = zip_file.with_suffix(".zip.tmp")
+          with zipfile.ZipFile(temp, "w", zipfile.ZIP_DEFLATED) as archive:
+              for path in Path(".").rglob("*"):
+                  if path.is_file() and path != zip_file and path != temp and ".git" not in path.parts and ".github" not in path.parts:
+                      archive.write(path, path.relative_to("."))
+          os.replace(temp, zip_file)
+          PY
+          ZIP_FILE="$(find . -maxdepth 1 -type f -name '*.zip' -print -quit)"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add "$ZIP_FILE"
+          if ! git diff --cached --quiet; then
+            git commit -m "Add ZIP64 boundary and ARM64 device smoke tests [skip ci]"
+            git push origin HEAD:main
+          fi
+
       - name: Upload current complete source ZIP for next-stage review
         uses: actions/upload-artifact@v4
         with:
@@ -279,6 +440,19 @@ jobs:
             app/build/test-results/testDebugUnitTest/**
             app/build/reports/tests/testDebugUnitTest/**
           if-no-files-found: warn
+
+      - name: Compile ARM64 on-device instrumentation test APK
+        env:
+          GRADLE_OPTS: -Xmx4096m -Dfile.encoding=UTF-8
+        run: chmod +x ./gradlew && ./gradlew :app:assembleDebugAndroidTest --stacktrace --no-daemon
+
+      - name: Upload ARM64 on-device test APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: app-debug-androidTest-apk
+          path: app/build/outputs/apk/androidTest/debug/*.apk
+          if-no-files-found: error
+          retention-days: 14
 
       - name: Build Debug APK
         env:
