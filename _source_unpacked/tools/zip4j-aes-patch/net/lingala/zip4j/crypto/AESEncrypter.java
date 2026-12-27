@@ -122,7 +122,10 @@ public class AESEncrypter implements Encrypter {
         return counters;
     }
 
-    public byte[] getFinalMac() { return mac.doFinal(); }
+    public byte[] getFinalMac() {
+        byte[] fullMac = mac.doFinal();
+        return Arrays.copyOf(fullMac, 10); // WinZip AES stores only the first 10 HMAC-SHA1 bytes.
+    }
     public byte[] getDerivedPasswordVerifier() { return derivedPasswordVerifier.clone(); }
     public byte[] getSaltBytes() { return saltBytes.clone(); }
 }
