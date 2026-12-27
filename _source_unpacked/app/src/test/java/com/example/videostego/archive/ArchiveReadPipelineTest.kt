@@ -258,8 +258,11 @@ class ArchiveReadPipelineTest {
 
         val firstFailure = runCatching {
             ArchiveReadPipeline.copy(uncooperativeInput, 256 * 1024, {
-                assertTrue(producerEnteredRead.await(3, TimeUnit.SECONDS))
-                throw InterruptedException("cancel first pipeline")
+                // Cancellation is checked before acquiring the permit as well as
+                // while consuming. Only cancel after the producer has entered read().
+                if (producerEnteredRead.count == 0L) {
+                    throw InterruptedException("cancel first pipeline")
+                }
             }) { _, _ -> }
         }.exceptionOrNull()
         assertTrue(firstFailure is InterruptedException)

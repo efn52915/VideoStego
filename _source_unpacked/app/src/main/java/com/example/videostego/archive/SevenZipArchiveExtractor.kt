@@ -6,12 +6,16 @@ import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
 import java.nio.file.Files
+import java.nio.file.Path
+import java.nio.file.SimpleFileVisitor
+import java.nio.file.attribute.BasicFileAttributes
+import java.nio.file.FileVisitResult
 import java.util.UUID
 import org.apache.commons.compress.archivers.sevenz.SevenZFile
 
 /** Streaming 7Z extraction for single-volume and project-supported .7z.001 sets. */
 internal object SevenZipArchiveExtractor {
-    data class Result(val entryCount: Int, val bytesWritten: Long)
+    data class Result(val entryCount: Int, val bytesWritten: Long, val engine: String = "commons-compress")
 
     @Throws(IOException::class, InterruptedException::class)
     fun extract(
@@ -20,6 +24,8 @@ internal object SevenZipArchiveExtractor {
         password: CharArray?,
         selectedNames: Set<String>? = null,
         bufferSize: Int = 8 * 1024 * 1024,
+        isCancelled: () -> Boolean = { Thread.currentThread().isInterrupted },
+        codecThreads: Int = NativeSevenZipRunner.effectiveThreadCount(2),
         onProgress: (Int, Long, String) -> Unit = { _, _, _ -> }
     /**
      * onProgress bytes are sequential decompressed bytes consumed from the archive stream,
@@ -41,6 +47,24 @@ internal object SevenZipArchiveExtractor {
         var totalRead = 0L
         var synchronousBuffer: ByteArray? = null
         try {
+            val nativePlan = if ((password == null || password.isEmpty()) && selectedNames == null &&
+                !archive.name.endsWith(".7z.001", true)) inspectNativePlan(archive) else null
+            if (nativePlan != null) {
+                NativeSevenZipRunner.extract(
+                    archive, staging, nativePlan.totalBytes, nativePlan.entryCount, codecThreads, isCancelled
+                ) { entries, bytes, name ->
+                    checkCancelled(isCancelled)
+                    onProgress(entries, bytes, name)
+                }
+                checkCancelled(isCancelled)
+                val nativeBytes = validateNativeOutput(staging, nativePlan.totalBytes)
+                if (destination.exists() || Files.isSymbolicLink(destination.toPath())) {
+                    throw IOException("解压目标已被其他操作创建")
+                }
+                Files.move(staging.toPath(), destination.toPath())
+                runCatching { onProgress(nativePlan.entryCount, nativeBytes, destination.name) }
+                return Result(nativePlan.entryCount, nativeBytes, "7zip-26.06-jni-mt")
+            }
             open(archive, password).use { input ->
                 // Keep the decoder and output buffers bounded independently of archive size.
                 val transferSize = ArchiveTurboPolicy.recommendedReadAheadBufferBytes(size, size)
@@ -60,7 +84,7 @@ internal object SevenZipArchiveExtractor {
                 }
                 var entry = input.nextEntry
                 while (entry != null) {
-                    checkCancelled()
+                    checkCancelled(isCancelled)
                     ArchiveSafetyPolicy.validateEntryCount(++count, "7Z 压缩包")
                     report(entry.name)
                     if (!entry.isDirectory) ArchiveSafetyPolicy.validateDeclaredSize(entry.size, "7Z 包内文件")
@@ -94,7 +118,7 @@ internal object SevenZipArchiveExtractor {
                         val stream = output?.let { BufferedOutputStream(FileOutputStream(it), outputBufferSize) }
                         try {
                             fun consumeChunk(bytes: ByteArray, read: Int) {
-                                checkCancelled()
+                                checkCancelled(isCancelled)
                                 ArchiveSafetyPolicy.validateIncomingBytes(entryBytes, totalRead, read)
                                 entryBytes = Math.addExact(entryBytes, read.toLong())
                                 totalRead = Math.addExact(totalRead, read.toLong())
@@ -119,7 +143,7 @@ internal object SevenZipArchiveExtractor {
                                 val readBuffer = synchronousBuffer
                                     ?: ByteArray(transferSize).also { synchronousBuffer = it }
                                 while (true) {
-                                    checkCancelled()
+                                    checkCancelled(isCancelled)
                                     val read = input.read(readBuffer).let { bulk ->
                                         if (bulk != 0) bulk else input.read().let { single ->
                                             if (single < 0) -1 else { readBuffer[0] = single.toByte(); 1 }
@@ -140,7 +164,7 @@ internal object SevenZipArchiveExtractor {
                 }
                 if (normalizedSelection != null && extractedCount == 0) throw IOException("所选项目没有可提取的 7Z 条目")
             }
-            checkCancelled()
+            checkCancelled(isCancelled)
             if (destination.exists() || Files.isSymbolicLink(destination.toPath())) throw IOException("解压目标已被其他操作创建")
             Files.move(staging.toPath(), destination.toPath())
             runCatching { onProgress(count, totalRead, destination.name) }
@@ -173,7 +197,72 @@ internal object SevenZipArchiveExtractor {
     }
 
 
-    private fun checkCancelled() {
-        if (Thread.currentThread().isInterrupted) throw InterruptedException("7Z 解压已取消")
+    private data class NativePlan(val entryCount: Int, val totalBytes: Long)
+
+    /** Metadata-only preflight before handing extraction to the native engine. */
+    private fun inspectNativePlan(archive: File): NativePlan? {
+        if (!NativeSevenZipBridge.isAvailable) return null
+        return try {
+            open(archive, null).use { reader ->
+                val guard = ZipSelectionPolicy.EntryPathGuard()
+                var count = 0
+                var totalBytes = 0L
+                var entry = reader.nextEntry
+                while (entry != null) {
+                    ArchiveSafetyPolicy.validateEntryCount(++count, "7Z 压缩包")
+                    if (entry.isAntiItem || entry.name.contains('\\') ||
+                        entry.name.contains('\n') || entry.name.contains('\r')) return null
+                    if (entry.hasWindowsAttributes) {
+                        val attributes = entry.windowsAttributes
+                        val unixType = (attributes ushr 16) and 0xF000
+                        val expectedType = if (entry.isDirectory) 0x4000 else 0x8000
+                        if ((unixType != 0 && unixType != expectedType) || (attributes and 0x400) != 0) return null
+                    }
+                    if (entry.contentMethods.any { it.method.name.contains("AES", ignoreCase = true) }) return null
+                    val safeName = ZipSelectionPolicy.safeRelativePath(entry.name, entry.isDirectory)
+                    guard.reserve(safeName, entry.isDirectory)
+                    if (!entry.isDirectory) {
+                        ArchiveSafetyPolicy.validateDeclaredSize(entry.size, "7Z 包内文件")
+                        if (entry.size < 0L || entry.size > ArchiveSafetyPolicy.MAX_SINGLE_FILE_BYTES ||
+                            entry.size > ArchiveSafetyPolicy.MAX_TOTAL_BYTES - totalBytes) return null
+                        totalBytes = Math.addExact(totalBytes, entry.size)
+                    }
+                    entry = reader.nextEntry
+                }
+                if (count == 0) null else NativePlan(count, totalBytes)
+            }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    /** Verify the native engine's staged tree before the atomic publish. */
+    private fun validateNativeOutput(staging: File, expectedBytes: Long): Long {
+        var totalBytes = 0L
+        Files.walkFileTree(staging.toPath(), object : SimpleFileVisitor<Path>() {
+            override fun preVisitDirectory(dir: Path, attrs: BasicFileAttributes): FileVisitResult {
+                if (Files.isSymbolicLink(dir)) throw IOException("7Z 解压结果包含符号链接")
+                return FileVisitResult.CONTINUE
+            }
+
+            override fun visitFile(file: Path, attrs: BasicFileAttributes): FileVisitResult {
+                if (Files.isSymbolicLink(file) || !attrs.isRegularFile) {
+                    throw IOException("7Z 解压结果包含不支持的文件类型")
+                }
+                val size = Files.size(file)
+                if (size > ArchiveSafetyPolicy.MAX_SINGLE_FILE_BYTES ||
+                    size > ArchiveSafetyPolicy.MAX_TOTAL_BYTES - totalBytes) {
+                    throw IOException("7Z 实际展开体积超过安全上限")
+                }
+                totalBytes = Math.addExact(totalBytes, size)
+                return FileVisitResult.CONTINUE
+            }
+        })
+        if (totalBytes != expectedBytes) throw IOException("7Z 原生解压后的文件总长度不匹配")
+        return totalBytes
+    }
+
+    private fun checkCancelled(isCancelled: () -> Boolean = { Thread.currentThread().isInterrupted }) {
+        if (isCancelled() || Thread.currentThread().isInterrupted) throw InterruptedException("7Z 解压已取消")
     }
 }

@@ -14,7 +14,7 @@ import org.apache.commons.compress.archivers.sevenz.SevenZMethodConfiguration
 
 /** Streaming LZMA2 7Z creator with optional AES encryption and standard split volumes. */
 internal object SevenZipArchiveCreator {
-    data class Result(val entryCount: Int, val totalBytes: Long, val volumeCount: Int, val encrypted: Boolean)
+    data class Result(val entryCount: Int, val totalBytes: Long, val volumeCount: Int, val encrypted: Boolean, val engine: String = "commons-compress")
     private data class Entry(val file: File, val name: String, val directory: Boolean, val size: Long, val modified: Long, val canonical: String)
 
     @Throws(IOException::class, InterruptedException::class)
@@ -25,9 +25,11 @@ internal object SevenZipArchiveCreator {
         splitSizeBytes: Long?,
         bufferSize: Int = 256 * 1024,
         contentCompression: SevenZMethod = SevenZMethod.LZMA2,
+        codecThreads: Int = NativeSevenZipRunner.effectiveThreadCount(2),
+        isCancelled: () -> Boolean = { Thread.currentThread().isInterrupted },
         onProgress: (String, Long, Long, String) -> Unit = { _, _, _, _ -> }
     ): Result = try {
-        createInternal(sources, output, password, splitSizeBytes, bufferSize, contentCompression, onProgress)
+        createInternal(sources, output, password, splitSizeBytes, bufferSize, contentCompression, codecThreads, isCancelled, onProgress)
     } finally {
         // Password ownership is transferred to this operation. Even preflight errors
         // and directory-scan failures must not leave a caller-owned copy in memory.
@@ -42,6 +44,8 @@ internal object SevenZipArchiveCreator {
         splitSizeBytes: Long?,
         bufferSize: Int,
         contentCompression: SevenZMethod,
+        codecThreads: Int,
+        isCancelled: () -> Boolean,
         onProgress: (String, Long, Long, String) -> Unit
     ): Result {
         if (sources.isEmpty()) throw IOException("没有选择待压缩项目")
@@ -54,7 +58,7 @@ internal object SevenZipArchiveCreator {
         if (splitSizeBytes != null && hasVolumeFiles(output)) throw IOException("同名 7Z 分卷已存在")
         val partial = File(parent, ".${output.name}.${UUID.randomUUID()}.partial")
         onProgress("正在扫描待压缩项目", 0L, 0L, "正在枚举目录与文件")
-        val entries = collect(sources, output, partial, onProgress)
+        val entries = collect(sources, output, partial, isCancelled, onProgress)
         if (entries.isEmpty()) throw IOException("所选项目中没有可压缩的内容")
         ArchiveSafetyPolicy.validateEntryCount(entries.size, "待创建 7Z")
         var totalBytes = 0L
@@ -64,7 +68,7 @@ internal object SevenZipArchiveCreator {
             totalBytes += entry.size
         }
         val size = ArchiveTurboPolicy.recommendedBufferBytes(
-            entries.asSequence().filterNot { it.directory }.map { it.file }.toList(),
+            entries.asSequence().filterNot { it.directory }.map { it.file }.asIterable(),
             bufferSize,
             com.example.videostego.core.DevicePerformanceProfile.resolveRuntimeBufferSize(8 * 1024 * 1024)
         )
@@ -73,6 +77,11 @@ internal object SevenZipArchiveCreator {
         var lastProgress = 0L
         var lastProgressAt = System.nanoTime()
         try {
+            val nativeCreated = NativeSevenZipRunner.canCreate(sources, password, splitSizeBytes, contentCompression)
+            if (nativeCreated) {
+                NativeSevenZipRunner.create(sources, partial, totalBytes, codecThreads, isCancelled, onProgress)
+                entries.forEach(::ensureUnchanged)
+            } else {
             val writer = if ((password == null || password.isEmpty())) SevenZOutputFile(partial) else SevenZOutputFile(partial, password)
             writer.use { out ->
                 try {
@@ -84,7 +93,8 @@ internal object SevenZipArchiveCreator {
                 // Keep the user's selected 7Z method and encryption unchanged.
                 val method = if (contentCompression == SevenZMethod.LZMA2) {
                     val options = org.tukaani.xz.LZMA2Options(org.tukaani.xz.LZMA2Options.PRESET_MIN)
-                    val dictionaryBytes = options.getDictSize()
+                    val dictionaryBytes = NativeSevenZipRunner.dictionaryBytes(totalBytes, 1, Runtime.getRuntime().maxMemory())
+                    options.setDictSize(dictionaryBytes)
                     if (dictionaryBytes < org.tukaani.xz.LZMA2Options.DICT_SIZE_MIN) {
                         throw IOException("LZMA2 字典配置无效：${dictionaryBytes} B（最小 4 KiB）")
                     }
@@ -94,7 +104,7 @@ internal object SevenZipArchiveCreator {
                 }
                 out.setContentMethods(listOf(method))
                 entries.forEach { entry ->
-                    checkCancelled()
+                    checkCancelled(isCancelled)
                     ensureUnchanged(entry)
                     // The chosen method is an explicit user setting (including COPY / "仅存储").
                     // Do not silently replace LZMA/LZMA2 with COPY based on file extension:
@@ -105,7 +115,7 @@ internal object SevenZipArchiveCreator {
                     if (!entry.directory) {
                         var copied = 0L
                         fun writeChunk(bytes: ByteArray, count: Int) {
-                            checkCancelled()
+                            checkCancelled(isCancelled)
                             if (count.toLong() > entry.size - copied) throw IOException("源文件在压缩期间增长：${entry.file.name}")
                             out.write(bytes, 0, count)
                             copied = Math.addExact(copied, count.toLong())
@@ -121,7 +131,7 @@ internal object SevenZipArchiveCreator {
                         // Overlap source I/O with the encoder for large entries, regardless of
                         // codec. The writer remains single-threaded and preserves the selected method.
                         if (entry.size >= ArchiveTurboPolicy.READ_AHEAD_MIN_ENTRY_BYTES) {
-                            copied = ArchiveReadPipeline.copy(entry.file, size, ::checkCancelled, ::writeChunk)
+                            copied = ArchiveReadPipeline.copy(entry.file, size, { checkCancelled(isCancelled) }, ::writeChunk)
                             // copy() returns the source byte count; the callback tracks the same
                             // count for overflow protection and progress reporting.
                         } else {
@@ -129,7 +139,7 @@ internal object SevenZipArchiveCreator {
                                 ?: ByteArray(size).also { reusableSourceBuffer = it }
                             Files.newInputStream(entry.file.toPath(), LinkOption.NOFOLLOW_LINKS).use { input ->
                                 while (true) {
-                                    checkCancelled()
+                                    checkCancelled(isCancelled)
                                     val count = ArchiveReadPipeline.readChunk(input, readBuffer)
                                     if (count < 0) break
                                     writeChunk(readBuffer, count)
@@ -155,7 +165,8 @@ internal object SevenZipArchiveCreator {
                     reusableSourceBuffer?.fill(0)
                 }
             }
-            checkCancelled()
+            }
+            checkCancelled(isCancelled)
             entries.filter { it.directory }.forEach(::ensureUnchanged)
             if (!partial.isFile || partial.length() <= 0L) throw IOException("7Z 临时归档为空")
             // Force archive bytes to stable storage before the atomic publish step.
@@ -166,12 +177,12 @@ internal object SevenZipArchiveCreator {
                 1
             } else {
                 val split = SevenZipVolumeSplitter.split(partial, output, splitSizeBytes) { copied, total, volume ->
-                    checkCancelled()
+                    checkCancelled(isCancelled)
                     onProgress("正在生成分卷 $volume", copied, total, output.name)
                 }
                 split.volumeCount
             }
-            return Result(entries.size, totalBytes, volumeCount, (password != null && password.isNotEmpty()))
+            return Result(entries.size, totalBytes, volumeCount, (password != null && password.isNotEmpty()), if (nativeCreated) "7zip-26.06-jni-mt" else "commons-compress")
         } catch (error: Throwable) {
             runCatching { partial.delete() }
             throw error
@@ -183,6 +194,7 @@ internal object SevenZipArchiveCreator {
 
     private fun collect(
         sources: List<File>, output: File, partial: File,
+        isCancelled: () -> Boolean,
         onProgress: (String, Long, Long, String) -> Unit
     ): List<Entry> {
         val entries = ArrayList<Entry>()
@@ -192,7 +204,7 @@ internal object SevenZipArchiveCreator {
         var scanned = 0L
         var lastScanReportAt = System.nanoTime()
         fun visit(file: File, name: String, depth: Int) {
-            checkCancelled()
+            checkCancelled(isCancelled)
             scanned++
             val scanNow = System.nanoTime()
             if (scanned % 64L == 0L || scanNow - lastScanReportAt >= 200_000_000L) {
@@ -218,7 +230,7 @@ internal object SevenZipArchiveCreator {
                 // for wide folders. Archive entry order is not semantically significant.
                 Files.newDirectoryStream(file.toPath()).use { children ->
                     for (childPath in children) {
-                        checkCancelled()
+                        checkCancelled(isCancelled)
                         val child = childPath.toFile()
                         visit(child, "$safeName/${child.name}", depth + 1)
                     }
@@ -269,7 +281,7 @@ internal object SevenZipArchiveCreator {
     }
 
 
-    private fun checkCancelled() {
-        if (Thread.currentThread().isInterrupted) throw InterruptedException("7Z 创建已取消")
+    private fun checkCancelled(isCancelled: () -> Boolean) {
+        if (isCancelled() || Thread.currentThread().isInterrupted) throw InterruptedException("7Z 创建已取消")
     }
 }

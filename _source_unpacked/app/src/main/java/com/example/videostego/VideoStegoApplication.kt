@@ -14,6 +14,8 @@ import java.util.concurrent.Executors
 
 /** Initializes crash recovery before archive editing can be started. */
 class VideoStegoApplication : Application(), Configuration.Provider {
+    private val startedActivityCount = java.util.concurrent.atomic.AtomicInteger(0)
+    private val appIsForeground = java.util.concurrent.atomic.AtomicBoolean(false)
 
     // Quick Win (优化方案 Phase 0): WorkManager 线程池隔离。
     // 默认 Executor 使用 2×CPU 核数的线程池，CPU 密集型隐写/压缩任务会挤占 IO 任务。
@@ -44,6 +46,7 @@ class VideoStegoApplication : Application(), Configuration.Provider {
             runCatching { PersistentArchiveTaskRecoveryWorker.schedule(this) }
                 .onFailure { DiagnosticCenter.record(this, "归档恢复", "归档队列恢复 Worker 调度失败", it.message.orEmpty(), it, "WARN") }
         }, "diagnostic-startup-migration").apply { isDaemon = true; start() }
+        DiagnosticPerformanceMonitor.start(this)
         registerDiagnosticLifecycle()
         startMainThreadStallMonitor()
         val recoveryDirectory = File(filesDir, "archive-edit-recovery")
@@ -100,8 +103,19 @@ class VideoStegoApplication : Application(), Configuration.Provider {
             override fun onActivityPaused(activity: Activity) {
                 DiagnosticCenter.record(this@VideoStegoApplication, "界面", "页面进入后台", "activity=${activity.javaClass.simpleName}")
             }
-            override fun onActivityStarted(activity: Activity) {}
-            override fun onActivityStopped(activity: Activity) {}
+            override fun onActivityStarted(activity: Activity) {
+                if (startedActivityCount.incrementAndGet() == 1 && appIsForeground.compareAndSet(false, true)) {
+                    DiagnosticPerformanceMonitor.setForeground(true)
+                    DiagnosticCenter.record(this@VideoStegoApplication, "运行", "应用进入前台", "foreground=true")
+                }
+            }
+            override fun onActivityStopped(activity: Activity) {
+                val remaining = startedActivityCount.updateAndGet { (it - 1).coerceAtLeast(0) }
+                if (remaining == 0 && appIsForeground.compareAndSet(true, false)) {
+                    DiagnosticPerformanceMonitor.setForeground(false)
+                    DiagnosticCenter.record(this@VideoStegoApplication, "运行", "应用进入后台", "foreground=false")
+                }
+            }
             override fun onActivitySaveInstanceState(activity: Activity, outState: Bundle) {}
             override fun onActivityDestroyed(activity: Activity) {
                 DiagnosticCenter.record(this@VideoStegoApplication, "界面", "页面销毁", "activity=${activity.javaClass.simpleName}")
@@ -129,10 +143,36 @@ class VideoStegoApplication : Application(), Configuration.Provider {
                 val lag = now - heartbeat.get()
                 if (lag >= 5000L && now - lastReportedAt >= 10000L) {
                     lastReportedAt = now
-                    DiagnosticCenter.record(this, "性能", "检测到主线程疑似卡顿", "heartbeatDelayMs=$lag; thresholdMs=5000", severity = "ERROR")
+                    val mainThread = Looper.getMainLooper().thread
+                    val stack = runCatching { mainThread.stackTrace.joinToString("\n") { "    at $it" } }.getOrDefault("主线程堆栈不可用")
+                    DiagnosticCenter.record(this, "性能", "检测到主线程疑似卡顿",
+                        "heartbeatDelayMs=$lag; thresholdMs=5000; mainThreadState=${mainThread.state}\nmainThreadStack=\n$stack",
+                        severity = "ERROR")
                 }
             }
         }, "Diagnostic-Stall-Watchdog").apply { isDaemon = true; start() }
+    }
+
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        val severity = when (level) {
+            android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL,
+            android.content.ComponentCallbacks2.TRIM_MEMORY_COMPLETE -> "ERROR"
+            android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW,
+            android.content.ComponentCallbacks2.TRIM_MEMORY_MODERATE,
+            android.content.ComponentCallbacks2.TRIM_MEMORY_BACKGROUND -> "WARN"
+            else -> "INFO"
+        }
+        DiagnosticCenter.record(this, "性能", "系统内存压力通知",
+            "trimMemoryLevel=$level; severity=$severity", severity = severity)
+    }
+
+    override fun onLowMemory() {
+        super.onLowMemory()
+        val runtime = Runtime.getRuntime()
+        val approximateFreeHeap = (runtime.maxMemory() - runtime.totalMemory() + runtime.freeMemory()).coerceAtLeast(0L)
+        DiagnosticCenter.record(this, "性能", "系统报告低内存",
+            "lowMemory=true; approximateFreeHeapBytes=$approximateFreeHeap", severity = "ERROR")
     }
 
     private fun installGlobalCrashLogger() {

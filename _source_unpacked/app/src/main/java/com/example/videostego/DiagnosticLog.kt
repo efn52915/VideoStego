@@ -5,7 +5,10 @@ import android.content.Context
 /** Single app-wide Logcat + persistent-diagnostics bridge. */
 internal object DiagnosticLog {
     private data class ThrottleWindow(var lastAtMs: Long = 0L, var suppressed: Long = 0L)
-    private val throttleWindows = java.util.concurrent.ConcurrentHashMap<String, ThrottleWindow>()
+    private val throttleLock = Any()
+    // Bound this process-lifetime index; dynamic tags/keys must not grow it indefinitely.
+    private val throttleWindows = java.util.LinkedHashMap<String, ThrottleWindow>(128, 0.75f, true)
+    private const val MAX_THROTTLE_WINDOWS = 512
     @Volatile private var appContext: Context? = null
 
     // Quick Win (优化方案 Phase 0): 生产环境 Debug 日志 1% 采样。
@@ -46,7 +49,18 @@ internal object DiagnosticLog {
     fun w(tag: String, message: String, error: Throwable): Int { write("W", tag, message, error); return android.util.Log.w(tag, message, error) }
     /** Rate-limit repetitive diagnostics while retaining a suppressed-event count. */
     private fun logThrottled(level: String, tag: String, key: String, intervalMs: Long, message: String, error: Throwable?): Int {
-        val state = throttleWindows.computeIfAbsent("$tag|$key") { ThrottleWindow() }
+        val state = synchronized(throttleLock) {
+            val windowKey = "$tag|$key"
+            throttleWindows[windowKey] ?: ThrottleWindow().also {
+                throttleWindows[windowKey] = it
+                while (throttleWindows.size > MAX_THROTTLE_WINDOWS) {
+                    val oldest = throttleWindows.entries.iterator()
+                    if (!oldest.hasNext()) break
+                    oldest.next()
+                    oldest.remove()
+                }
+            }
+        }
         val now = android.os.SystemClock.elapsedRealtime()
         var shouldWrite = false
         var suppressed = 0L

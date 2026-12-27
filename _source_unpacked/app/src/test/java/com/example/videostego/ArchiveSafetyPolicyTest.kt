@@ -101,4 +101,12 @@ class ArchiveSafetyPolicyTest {
         } catch (_: IOException) { }
     }
 
+    @Test
+    fun unknownEntryDoesNotBypassInvalidAccumulatedTotal() {
+        ArchiveSafetyPolicy.validateDeclaredTotalSize(ArchiveSafetyPolicy.MAX_TOTAL_BYTES, -1L)
+        try {
+            ArchiveSafetyPolicy.validateDeclaredTotalSize(ArchiveSafetyPolicy.MAX_TOTAL_BYTES + 1, -1L)
+            fail("Unknown entry size must not bypass an invalid accumulated total")
+        } catch (_: IOException) { }
+    }
 }

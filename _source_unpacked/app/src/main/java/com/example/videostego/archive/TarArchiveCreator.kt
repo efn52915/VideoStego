@@ -48,7 +48,7 @@ object TarArchiveCreator {
             }
         }
         ArchiveSafetyPolicy.validateEntryCount(entries.size, "待创建 TAR")
-        val ioBufferSize = ArchiveTurboPolicy.recommendedBufferBytes(entries.filterNot { it.directory }.map { it.file }, bufferSize, com.example.videostego.core.DevicePerformanceProfile.resolveRuntimeBufferSize(8 * 1024 * 1024))
+        val ioBufferSize = ArchiveTurboPolicy.recommendedBufferBytes(entries.asSequence().filterNot { it.directory }.map { it.file }.asIterable(), bufferSize, com.example.videostego.core.DevicePerformanceProfile.resolveRuntimeBufferSize(8 * 1024 * 1024))
         var processed = 0L
         var lastProgressAt = System.nanoTime()
         fun report(name: String, force: Boolean = false) {
@@ -68,10 +68,13 @@ object TarArchiveCreator {
                         // defaults silently used DEFLATE's default level, BZIP2 level 9,
                         // and XZ preset 6 on Android builds.
                         "tar.gz" -> GzipCompressorOutputStream(raw, GzipParameters().apply {
+                            // Use DEFLATE's fastest real compression level rather than level 0 (STORE).
+                            // Level 0 makes .tar.gz nearly as large as the raw TAR; BEST_SPEED
+                            // preserves a useful compression ratio without the cost of NORMAL.
                             // GzipParameters.bufferSize is read-only in the bundled
                             // Commons Compress version; buffering is applied to the
                             // underlying stream above instead.
-                            compressionLevel = Deflater.NO_COMPRESSION
+                            setCompressionLevel(Deflater.BEST_SPEED)
                         })
                         // BZIP2 and XZ permit concatenated streams. On multi-core devices,
                         // encode fixed-size independent members on two bounded workers and
