@@ -284,10 +284,12 @@ internal object ArchiveTaskExecutor {
             return selectedRoots.sortedBy { it.order }.map { it.file }
         }
         fun ensureNoOverlap(sources: List<File>, target: File) {
-            val targetPath = target.absoluteFile.toPath().normalize().toString()
+            // Resolve existing parent aliases before comparing: the destination may not
+            // exist yet, but its parent can be reached through a different path.
+            val targetPath = target.canonicalFile.toPath().normalize()
             sources.forEach { source ->
-                val sourcePath = source.absoluteFile.toPath().normalize().toString()
-                if (targetPath == sourcePath || targetPath.startsWith(sourcePath + File.separator)) {
+                val sourcePath = source.canonicalFile.toPath().normalize()
+                if (targetPath == sourcePath || targetPath.startsWith(sourcePath)) {
                     throw IOException("输出文件不能位于待压缩文件/目录内部")
                 }
             }
