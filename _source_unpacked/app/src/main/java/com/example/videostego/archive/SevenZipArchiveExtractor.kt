@@ -214,7 +214,8 @@ internal object SevenZipArchiveExtractor {
                     if (entry.hasWindowsAttributes) {
                         val attributes = entry.windowsAttributes
                         val unixType = (attributes ushr 16) and 0xF000
-                        if (unixType == 0xA000 || (attributes and 0x400) != 0) return null
+                        val expectedType = if (entry.isDirectory) 0x4000 else 0x8000
+                        if ((unixType != 0 && unixType != expectedType) || (attributes and 0x400) != 0) return null
                     }
                     if (entry.contentMethods.any { it.method.name.contains("AES", ignoreCase = true) }) return null
                     val safeName = ZipSelectionPolicy.safeRelativePath(entry.name, entry.isDirectory)
