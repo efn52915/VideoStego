@@ -40,6 +40,17 @@ class ArchiveTurboPolicyTest {
             assertEquals(1024 * 1024, ArchiveTurboPolicy.recommendedBufferBytes(listOf(video), 256 * 1024, 1024 * 1024))
         } finally { dir.deleteRecursively() }
     }
+    @Test fun smallArchiveTransferDoesNotReserveLargeProfileBuffers() {
+        val dir = createTestTempDir("turbo-small-")
+        try {
+            val archive = File(dir, "small.zip").apply { writeBytes(ByteArray(100)) }
+            assertEquals(1024 * 1024, ArchiveTurboPolicy.recommendedTransferBufferBytes(archive, 8 * 1024 * 1024, 8 * 1024 * 1024))
+            assertEquals(256 * 1024, ArchiveTurboPolicy.recommendedTransferBufferBytes(archive, 8 * 1024 * 1024, 256 * 1024))
+            RandomAccessFile(archive, "rw").use { it.setLength(300L * 1024 * 1024) }
+            assertEquals(8 * 1024 * 1024, ArchiveTurboPolicy.recommendedTransferBufferBytes(archive, 8 * 1024 * 1024, 8 * 1024 * 1024))
+        } finally { dir.deleteRecursively() }
+    }
+
     @Test fun readAheadAndPerEntryOutputBuffersStayWithinMemoryBudgets() {
         assertEquals(4 * 1024 * 1024, ArchiveTurboPolicy.recommendedReadAheadBufferBytes(8 * 1024 * 1024, 8 * 1024 * 1024))
         assertEquals(1024 * 1024, ArchiveTurboPolicy.recommendedReadAheadBufferBytes(8 * 1024 * 1024, 1024 * 1024))
