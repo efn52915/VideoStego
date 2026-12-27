@@ -8,8 +8,6 @@ import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
-import java.security.MessageDigest
-import java.security.SecureRandom
 
 /**
  * 零新依赖的应用锁管理器（SHA-256 加盐 PIN 哈希，绝不保存明文密码）。
@@ -44,16 +42,17 @@ internal object AppLockManager {
         val prefs = context.getSharedPreferences(PREF, Context.MODE_PRIVATE)
         val salt = prefs.getString(KEY_SALT, null) ?: return false
         val expected = prefs.getString(KEY_HASH, null) ?: return false
-        val actual = hashPin(pin, salt)
-        val ok = MessageDigest.isEqual(actual.toByteArray(), expected.toByteArray())
-        if (ok) markUnlocked()
-        return ok
+        if (!PinCredentialHasher.verify(pin, salt, expected)) return false
+        if (PinCredentialHasher.needsUpgrade(expected)) {
+            setPin(context, pin)
+        } else {
+            markUnlocked()
+        }
+        return true
     }
 
     fun setPin(context: Context, pin: String) {
-        val saltBytes = ByteArray(16).also { SecureRandom().nextBytes(it) }
-        val salt = saltBytes.joinToString("") { "%02x".format(it) }
-        val hash = hashPin(pin, salt)
+        val (salt, hash) = PinCredentialHasher.create(pin)
         context.getSharedPreferences(PREF, Context.MODE_PRIVATE).edit()
             .putString(KEY_SALT, salt)
             .putString(KEY_HASH, hash)
@@ -97,7 +96,7 @@ internal object AppLockManager {
             setPadding(pad, pad / 2, pad, 0)
         }
         val p1 = EditText(activity).apply {
-            hint = "请输入 4–12 位数字或字符 PIN"
+            hint = "请输入 4–12 位数字 PIN"
             inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_PASSWORD
         }
         val p2 = EditText(activity).apply {
@@ -155,9 +154,4 @@ internal object AppLockManager {
         }
     }
 
-    private fun hashPin(pin: String, salt: String): String {
-        val digest = MessageDigest.getInstance("SHA-256")
-        val bytes = digest.digest("$salt:$pin".toByteArray(Charsets.UTF_8))
-        return bytes.joinToString("") { "%02x".format(it) }
-    }
 }
