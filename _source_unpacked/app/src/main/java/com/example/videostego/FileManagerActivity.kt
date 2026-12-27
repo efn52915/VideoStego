@@ -2052,6 +2052,7 @@ internal var directoryScanPendingSnapshot: Pair<List<File>, Map<File, FileRowMet
     }
 
     /** Single-file actions follow the fast, vertical context list used by professional archive managers. */
+    @androidx.media3.common.util.UnstableApi
     internal fun showFileContextMenu(file: File) {
         // Classification is filename-only here. ArchiveRegistry.detect() reads the source file
         // and is deliberately deferred until the user actually opens/tests the archive.
@@ -2982,6 +2983,7 @@ internal var directoryScanPendingSnapshot: Pair<List<File>, Map<File, FileRowMet
     }
 
     /** 手动输入绝对路径并跳转，便于深层目录定位。 */
+    @androidx.media3.common.util.UnstableApi
     private fun jumpToPathDialog() {
         inputDialog("转到路径", "输入绝对路径", current.absolutePath) { raw ->
             val path = raw.trim()
@@ -5637,6 +5639,7 @@ internal var directoryScanPendingSnapshot: Pair<List<File>, Map<File, FileRowMet
         }
     }
 
+    @androidx.media3.common.util.UnstableApi
     internal fun openArchiveDirect(file: File) {
         if (com.example.videostego.storage.PrivilegedStorageBridge.isRestrictedAndroidPath(file.absolutePath)) {
             withStagedRestrictedFile(file) { staged -> openArchiveDirect(staged) }
@@ -5823,6 +5826,7 @@ internal var directoryScanPendingSnapshot: Pair<List<File>, Map<File, FileRowMet
         val paths = prefs.getString("recent", "").orEmpty().split("\n").filter { it.isNotBlank() }
         resolveExistingPaths(paths) { files -> showPathPicker("最近访问", files.map { it.absolutePath }) }
     }
+    @androidx.media3.common.util.UnstableApi
     private fun showPathPicker(title: String, paths: List<String>) {
         if (paths.isEmpty()) return toast("暂无记录")
         AlertDialog.Builder(this).setTitle(title).setItems(paths.map { File(it).name.ifBlank { it } }.toTypedArray()) { _, i ->
