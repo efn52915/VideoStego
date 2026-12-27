@@ -17,6 +17,15 @@ internal object NativeSevenZipRunner {
 
     internal fun nativeThreadArgument(requested: Int, availableProcessors: Int = Runtime.getRuntime().availableProcessors()): String =
         "-mmt=${effectiveThreadCount(requested, availableProcessors)}"
+    /** Conservative heuristic: native codec allocations are not bounded by the Java heap. */
+    internal fun dictionaryBytes(totalBytes: Long, threads: Int, heapBytes: Long): Int {
+        val mib = 1024 * 1024
+        val budget = heapBytes.coerceAtLeast(0L) / 4L / (threads.coerceAtLeast(1) * 12L)
+        val ceiling = minOf(budget, totalBytes.coerceAtLeast(0L), 16L * mib)
+        return listOf(16, 8, 4, 2, 1).firstOrNull { it.toLong() * mib <= ceiling }?.times(mib)
+            ?: (256 * 1024)
+    }
+
     fun canCreate(
         sources: List<File>,
         password: CharArray?,
@@ -49,7 +58,7 @@ internal object NativeSevenZipRunner {
         val args = ArrayList<String>(sources.size + 12)
         args.addAll(listOf(
             "videostego-7zip", "a", "-t7z", "-m0=lzma2", nativeThreadArgument(codecThreads),
-            "-mx=1", "-spd", "-y", "-bsp1", "-bso1", output.absolutePath, "--"
+            "-mx=1", "-md=${dictionaryBytes(totalBytes, effectiveThreadCount(codecThreads), Runtime.getRuntime().maxMemory())}b", "-spd", "-y", "-bsp1", "-bso1", output.absolutePath, "--"
         ))
         sources.forEach { source ->
             val name = source.name

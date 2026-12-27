@@ -93,7 +93,8 @@ internal object SevenZipArchiveCreator {
                 // Keep the user's selected 7Z method and encryption unchanged.
                 val method = if (contentCompression == SevenZMethod.LZMA2) {
                     val options = org.tukaani.xz.LZMA2Options(org.tukaani.xz.LZMA2Options.PRESET_MIN)
-                    val dictionaryBytes = options.getDictSize()
+                    val dictionaryBytes = NativeSevenZipRunner.dictionaryBytes(totalBytes, 1, Runtime.getRuntime().maxMemory())
+                    options.setDictSize(dictionaryBytes)
                     if (dictionaryBytes < org.tukaani.xz.LZMA2Options.DICT_SIZE_MIN) {
                         throw IOException("LZMA2 字典配置无效：${dictionaryBytes} B（最小 4 KiB）")
                     }
