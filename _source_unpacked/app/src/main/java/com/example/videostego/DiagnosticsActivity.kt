@@ -83,6 +83,7 @@ class DiagnosticsActivity : Activity() {
         }
         summary = stats
         root.addView(stats)
+        root.addView(action("故障分析与任务时间线") { showOverview() }, LinearLayout.LayoutParams(-1, dp(44)))
 
         search = EditText(this).apply { hint = "搜索任务编号、错误、异常类型、阶段或关键词"; textSize = 14f; setSingleLine(true); setPadding(dp(14), 0, dp(14), 0); setTextColor(ink); setHintTextColor(muted); backgroundTintList = android.content.res.ColorStateList.valueOf(palette.divider) }
         root.addView(search, LinearLayout.LayoutParams(-1, dp(48)).apply { setMargins(dp(12), dp(10), dp(12), dp(6)) })
@@ -341,6 +342,61 @@ class DiagnosticsActivity : Activity() {
             footer.text = "当前显示最新 300 条；筛选结果共 ${newestFirst.size} 条。复制按钮可复制全部筛选结果。"
             eventList.addView(footer)
         }
+    }
+
+    private fun showOverview() {
+        val entries = indexedEntries
+        val faults = entries.filter { it.severity.equals("ERROR", true) || it.severity.equals("WARN", true) || it.category == "崩溃" }
+        val groups = faults.groupBy { it.faultSignature.ifBlank { it.faultClass.ifBlank { "${it.category} / ${it.event}" } } }.entries.sortedByDescending { it.value.size }
+        val tasks = entries.filter { it.taskId.isNotBlank() }.groupBy { it.taskId }.entries.sortedByDescending { it.value.maxOfOrNull { e -> e.epochMillis } ?: 0L }
+        val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(bg); setPadding(dp(16), dp(16), dp(16), dp(12)) }
+        root.addView(TextView(this).apply { text = "诊断分析 · 当前快照"; textSize = 22f; setTextColor(ink); setTypeface(null, Typeface.BOLD) })
+        val body = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        fun heading(label: String) {
+            body.addView(TextView(this).apply { text = label; textSize = 16f; setTextColor(accent); setPadding(0, dp(14), 0, dp(6)) })
+        }
+        fun item(label: String, click: (() -> Unit)? = null) {
+            body.addView(TextView(this).apply {
+                text = label; textSize = 14f; setTextColor(ink); setPadding(dp(12), dp(12), dp(12), dp(12)); setBackgroundColor(card)
+                if (click != null) { isFocusable = true; setOnClickListener { click() } }
+            }, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(5) })
+        }
+        heading("故障聚合 · ${groups.size} 类 / ${faults.size} 条")
+        if (groups.isEmpty()) item("当前快照没有错误或警告记录。")
+        for ((_, records) in groups.take(50)) {
+            val latest = records.maxByOrNull { it.epochMillis } ?: continue
+            val cause = DiagnosticEventFields.value(latest.raw, "rootCauseCandidate")
+            item("${records.size} 次 · ${latest.faultClass.ifBlank { diagnosticCategoryLabel(latest.category) }}\n${latest.event}\n${cause.ifBlank { "无自动原因记录" }}\n点击查看最近一次") { showEventDetail(latest) }
+        }
+        if (groups.size > 50) item("仅显示前 50 类；其余可在日志搜索中查看。")
+        heading("性能事件")
+        val perf = entries.filter { diagnosticCategoryLabel(it.category) == "性能" }.asReversed()
+        if (perf.isEmpty()) item("当前快照无性能事件。")
+        for (e in perf.take(20)) item("${e.time} · ${e.event}\n点击查看性能详情") { showEventDetail(e) }
+        heading("任务时间线 · ${tasks.size} 个任务")
+        if (tasks.isEmpty()) item("当前快照无带任务编号的事件。")
+        for ((id, records) in tasks.take(50)) {
+            val last = records.maxByOrNull { it.epochMillis } ?: continue
+            item("${diagnosticOperationLabel(last.operation)} · ${last.taskStatus.ifBlank { "未知" }}\n$id · ${records.size} 条\n点击查看时间线") { showTaskTimeline(id, records) }
+        }
+        if (tasks.size > 50) item("仅显示最近 50 个任务。")
+        root.addView(ScrollView(this).apply { addView(body) }, LinearLayout.LayoutParams(-1, 0, 1f))
+        val dialog = android.app.Dialog(this, android.R.style.Theme_Material_NoActionBar)
+        root.addView(action("关闭") { dialog.dismiss() }, LinearLayout.LayoutParams(-1, dp(48)))
+        dialog.setContentView(root); dialog.show(); dialog.window?.setLayout(-1, -1)
+    }
+
+    private fun showTaskTimeline(id: String, records: List<DiagnosticEventRecord>) {
+        val ordered = records.sortedBy { it.epochMillis }
+        val labels = ordered.map { "${it.time} · ${it.taskStatus.ifBlank { it.severity }}\n${it.event}" }.toTypedArray()
+        android.app.AlertDialog.Builder(this).setTitle("任务时间线\n$id")
+            .setItems(labels) { _, index -> showEventDetail(ordered[index]) }
+            .setNegativeButton("关闭", null)
+            .setPositiveButton("复制时间线") { _, _ ->
+                val clipboard = getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                clipboard.setPrimaryClip(android.content.ClipData.newPlainText("任务时间线", ordered.joinToString("\n\n") { it.raw }))
+                Toast.makeText(this, "已复制时间线", Toast.LENGTH_SHORT).show()
+            }.show().also { com.example.videostego.ui.fm.FmDialogFactory.applyTheme(it, this) }
     }
 
     private fun eventCardLayoutParams() = LinearLayout.LayoutParams(-1, -2).apply {
