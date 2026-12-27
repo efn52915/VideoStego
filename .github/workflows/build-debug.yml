@@ -80,6 +80,22 @@ jobs:
           java-version: '21'
 
       - uses: gradle/actions/setup-gradle@v4
+      - name: Inspect PDF and crypto dependencies
+        shell: bash
+        run: |
+          echo '===== PROJECT BUILD FILES ====='
+          find . -maxdepth 5 -type f \\( -name 'build.gradle' -o -name 'build.gradle.kts' -o -name 'libs.versions.toml' -o -name '*proguard*.pro' \\) -print
+          echo '===== APP BUILD CONFIG ====='
+          for f in app/build.gradle app/build.gradle.kts app/proguard-rules.pro; do
+            if [[ -f "$f" ]]; then echo "----- $f -----"; sed -n '1,260p' "$f"; fi
+          done
+          echo '===== BCPROV DEPENDENCY ====='
+          ./gradlew :app:dependencyInsight --dependency bcprov --configuration releaseRuntimeClasspath --no-daemon || true
+          echo '===== BCPKIX DEPENDENCY ====='
+          ./gradlew :app:dependencyInsight --dependency bcpkix --configuration releaseRuntimeClasspath --no-daemon || true
+          echo '===== PDFBOX DEPENDENCY ====='
+          ./gradlew :app:dependencyInsight --dependency pdfbox --configuration releaseRuntimeClasspath --no-daemon || true
+
         with:
           cache-read-only: false
 
