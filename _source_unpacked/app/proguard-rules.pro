@@ -30,3 +30,8 @@
 -keepclassmembers class net.lingala.zip4j.ZipFile {
     private net.lingala.zip4j.model.ZipModel zipModel;
 }
+
+# JNI symbols and callback method names are resolved by exact native names.
+-keep class com.example.videostego.archive.NativeSevenZipBridge { *; }
+-keep interface com.example.videostego.archive.NativeSevenZipCancel { *; }
+-keep interface com.example.videostego.archive.NativeSevenZipOutput { *; }
