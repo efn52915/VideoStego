@@ -117,7 +117,7 @@ internal object SevenZipArchiveExtractor {
                         val stream = output?.let { BufferedOutputStream(FileOutputStream(it), outputBufferSize) }
                         try {
                             fun consumeChunk(bytes: ByteArray, read: Int) {
-                                checkCancelled()
+                                checkCancelled(isCancelled)
                                 ArchiveSafetyPolicy.validateIncomingBytes(entryBytes, totalRead, read)
                                 entryBytes = Math.addExact(entryBytes, read.toLong())
                                 totalRead = Math.addExact(totalRead, read.toLong())
@@ -142,7 +142,7 @@ internal object SevenZipArchiveExtractor {
                                 val readBuffer = synchronousBuffer
                                     ?: ByteArray(transferSize).also { synchronousBuffer = it }
                                 while (true) {
-                                    checkCancelled()
+                                    checkCancelled(isCancelled)
                                     val read = input.read(readBuffer).let { bulk ->
                                         if (bulk != 0) bulk else input.read().let { single ->
                                             if (single < 0) -1 else { readBuffer[0] = single.toByte(); 1 }
@@ -163,7 +163,7 @@ internal object SevenZipArchiveExtractor {
                 }
                 if (normalizedSelection != null && extractedCount == 0) throw IOException("所选项目没有可提取的 7Z 条目")
             }
-            checkCancelled()
+            checkCancelled(isCancelled)
             if (destination.exists() || Files.isSymbolicLink(destination.toPath())) throw IOException("解压目标已被其他操作创建")
             Files.move(staging.toPath(), destination.toPath())
             runCatching { onProgress(count, totalRead, destination.name) }
