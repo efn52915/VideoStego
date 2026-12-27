@@ -25,7 +25,7 @@ jobs:
         run: |
           if [[ "${{ github.event_name }}" == "workflow_dispatch" ]]; then
             echo "should_build=true" >> "$GITHUB_OUTPUT"
-          elif git diff-tree --no-commit-id --diff-filter=AM --name-only -r HEAD | grep -qiE '\\.zip$'; then
+          elif git diff-tree --no-commit-id --diff-filter=AM --name-only -r HEAD | grep -qiE '\.zip$'; then
             echo "should_build=true" >> "$GITHUB_OUTPUT"
           else
             echo "Only deleted/non-zip change detected. Skip APK build."
