@@ -56,7 +56,7 @@ internal object SevenZipArchiveCreator {
         if (splitSizeBytes != null && hasVolumeFiles(output)) throw IOException("同名 7Z 分卷已存在")
         val partial = File(parent, ".${output.name}.${UUID.randomUUID()}.partial")
         onProgress("正在扫描待压缩项目", 0L, 0L, "正在枚举目录与文件")
-        val entries = collect(sources, output, partial, onProgress)
+        val entries = collect(sources, output, partial, isCancelled, onProgress)
         if (entries.isEmpty()) throw IOException("所选项目中没有可压缩的内容")
         ArchiveSafetyPolicy.validateEntryCount(entries.size, "待创建 7Z")
         var totalBytes = 0L
@@ -191,6 +191,7 @@ internal object SevenZipArchiveCreator {
 
     private fun collect(
         sources: List<File>, output: File, partial: File,
+        isCancelled: () -> Boolean,
         onProgress: (String, Long, Long, String) -> Unit
     ): List<Entry> {
         val entries = ArrayList<Entry>()
