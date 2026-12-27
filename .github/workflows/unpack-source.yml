@@ -27,9 +27,10 @@ jobs:
           import zipfile
           from pathlib import Path, PurePosixPath
 
-          archive = Path("归档优化整合源码-1.zip")
-          if not archive.is_file():
-              raise SystemExit("Source archive not found at repository root")
+          candidates = (Path("source-stage1.zip"), Path("归档优化整合源码-1.zip"))
+          archive = next((item for item in candidates if item.is_file()), None)
+          if archive is None:
+              raise SystemExit("Source archive not found; upload source-stage1.zip or 归档优化整合源码-1.zip to repository root")
 
           out = Path("_source_unpacked")
           staging = Path("_source_unpacked_staging")
@@ -50,7 +51,7 @@ jobs:
 
               root = staging.resolve()
               for info in infos:
-                  name = info.filename.replace("\\", "/")
+                  name = info.filename.replace("\\\\", "/")
                   rel = PurePosixPath(name)
                   mode = (info.external_attr >> 16) & 0o170000
                   if rel.is_absolute() or any(part in ("", ".", "..") for part in rel.parts):
@@ -62,10 +63,8 @@ jobs:
                       raise SystemExit(f"Unsafe ZIP path: {info.filename}")
 
               z.extractall(staging)
-              # Python's zipfile.extractall does not restore Unix executable bits.
-              # Restore only ordinary permission bits after all paths were validated.
               for info in infos:
-                  rel = PurePosixPath(info.filename.replace("\\", "/"))
+                  rel = PurePosixPath(info.filename.replace("\\\\", "/"))
                   target = staging.joinpath(*rel.parts)
                   permissions = (info.external_attr >> 16) & 0o777
                   if permissions and target.exists():
@@ -103,7 +102,7 @@ jobs:
           if out.exists():
               shutil.rmtree(out)
           staging.rename(out)
-          print(f"Validated and extracted {len(infos)} entries ({total_size} bytes)")
+          print(f"Validated {archive.name} and extracted {len(infos)} entries ({total_size} bytes)")
           PY
       - name: Commit extracted source on work branch
         run: |
