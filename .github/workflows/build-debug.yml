@@ -414,6 +414,33 @@ jobs:
             git push origin HEAD:main
           fi
 
+      - name: Inject device speed benchmark into complete source
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p app/src/androidTest/java/com/example/videostego/archive
+          cp .github/benchmarks/ArchiveSpeedBenchmarkDeviceTest.kt app/src/androidTest/java/com/example/videostego/archive/
+          ZIP_FILE="$(find . -maxdepth 1 -type f -name '*.zip' -print -quit)"
+          test -n "$ZIP_FILE"
+          python3 - <<'PY'
+          from pathlib import Path
+          import os, zipfile
+          source_zip = next(Path(".").glob("*.zip"))
+          temp = source_zip.with_suffix(".zip.tmp")
+          with zipfile.ZipFile(temp, "w", zipfile.ZIP_DEFLATED) as archive:
+              for item in Path(".").rglob("*"):
+                  if item.is_file() and item not in (source_zip, temp) and ".git" not in item.parts and ".github" not in item.parts:
+                      archive.write(item, item.relative_to("."))
+          os.replace(temp, source_zip)
+          PY
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add "$ZIP_FILE"
+          if ! git diff --cached --quiet; then
+            git commit -m "Include real-device archive speed benchmark [skip ci]"
+            git push origin HEAD:main
+          fi
+
       - name: Upload current complete source ZIP for next-stage review
         uses: actions/upload-artifact@v4
         with:
