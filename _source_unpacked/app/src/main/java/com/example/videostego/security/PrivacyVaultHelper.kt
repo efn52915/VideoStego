@@ -204,9 +204,12 @@ internal object PrivacyVaultCrypto {
         }.getOrDefault(false)
     }
 
-    fun encrypt(source: File, destination: File) {
+    fun encrypt(source: File, destination: File) =
+        encrypt(source, destination, getOrCreateKey())
+
+    internal fun encrypt(source: File, destination: File, key: java.security.Key) {
         val cipher = Cipher.getInstance(TRANSFORMATION)
-        cipher.init(Cipher.ENCRYPT_MODE, getOrCreateKey())
+        cipher.init(Cipher.ENCRYPT_MODE, key)
         val iv = cipher.iv ?: error("Encryption IV unavailable")
         require(iv.size == IV_BYTES) { "Unexpected encryption IV size" }
         destination.parentFile?.let { check(it.exists() || it.mkdirs()) }
@@ -232,7 +235,10 @@ internal object PrivacyVaultCrypto {
         }
     }
 
-    fun decrypt(source: File, destination: File) {
+    fun decrypt(source: File, destination: File) =
+        decrypt(source, destination, getOrCreateKey())
+
+    internal fun decrypt(source: File, destination: File, key: java.security.Key) {
         require(isEncrypted(source)) { "Not an encrypted privacy-vault file" }
         destination.parentFile?.let { check(it.exists() || it.mkdirs()) }
         try {
@@ -243,7 +249,7 @@ internal object PrivacyVaultCrypto {
                 val iv = ByteArray(IV_BYTES)
                 readFully(input, iv)
                 val cipher = Cipher.getInstance(TRANSFORMATION)
-                cipher.init(Cipher.DECRYPT_MODE, getOrCreateKey(), GCMParameterSpec(TAG_BITS, iv))
+                cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(TAG_BITS, iv))
                 FileOutputStream(destination).use { output ->
                     val buffer = ByteArray(BUFFER_BYTES)
                     while (true) {
