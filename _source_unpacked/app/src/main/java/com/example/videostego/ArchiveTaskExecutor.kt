@@ -371,9 +371,7 @@ internal object ArchiveTaskExecutor {
                         val result = SevenZipArchiveCreator.create(
                             sources, target, secret?.copyOf(), splitSize,
                             bufferSize = configuredArchiveBufferSize(context),
-                            contentCompression = configuredSevenZCompression(context),
-                            nativeContext = context.applicationContext,
-                            isCancelled = isCancelled
+                            contentCompression = configuredSevenZCompression(context)
                         ) { phase, done, all, name ->
                             val pct = if (all > 0L) ArchiveProgressMath.percent(done, all) else 0
                             report(pct, "7Z $phase：$name", done, all)
