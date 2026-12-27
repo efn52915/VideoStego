@@ -68,10 +68,13 @@ object TarArchiveCreator {
                         // defaults silently used DEFLATE's default level, BZIP2 level 9,
                         // and XZ preset 6 on Android builds.
                         "tar.gz" -> GzipCompressorOutputStream(raw, GzipParameters().apply {
+                            // Use DEFLATE's fastest real compression level rather than level 0 (STORE).
+                            // Level 0 makes .tar.gz nearly as large as the raw TAR; BEST_SPEED
+                            // preserves a useful compression ratio without the cost of NORMAL.
                             // GzipParameters.bufferSize is read-only in the bundled
                             // Commons Compress version; buffering is applied to the
                             // underlying stream above instead.
-                            setCompressionLevel(Deflater.NO_COMPRESSION)
+                            setCompressionLevel(Deflater.BEST_SPEED)
                         })
                         // BZIP2 and XZ permit concatenated streams. On multi-core devices,
                         // encode fixed-size independent members on two bounded workers and

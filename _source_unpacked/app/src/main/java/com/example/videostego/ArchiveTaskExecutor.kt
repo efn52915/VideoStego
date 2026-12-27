@@ -163,7 +163,7 @@ internal object ArchiveTaskExecutor {
                 PersistentFileTaskWorker.OP_ARCHIVE_CREATE_TAR -> {
                     val format = input.getString(PersistentFileTaskWorker.KEY_FORMAT) ?: "tar"
                     val codec = when (format) {
-                        "tar.gz" -> "codec=commons-compress-gzip; gzipLevel=0"
+                        "tar.gz" -> "codec=commons-compress-gzip; gzipLevel=1(best_speed)"
                         "tar.bz2" -> "codec=commons-compress-bzip2; blockSize=1; parallelMembers=${ParallelArchiveCodecStreams.workerCount()}"
                         "tar.xz" -> "codec=commons-compress-xz; xzPreset=0; parallelMembers=${ParallelArchiveCodecStreams.workerCount()}"
                         else -> "codec=tar-stream"
