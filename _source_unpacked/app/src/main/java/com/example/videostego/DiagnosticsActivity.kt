@@ -307,7 +307,7 @@ class DiagnosticsActivity : Activity() {
         } else {
             "快照状态：临时只读视图（日志写入队列未能及时排空，最新事件可能尚未落盘）"
         }
-        summary.text = "共 ${entries.size} 条记录    崩溃 ${stats.crashes}    错误 ${stats.errors}    警告 ${stats.warnings}    重复故障 ${stats.duplicateFaults}\\n当前错误 ${activeErrorCount} / 上轮错误 ${rotatedErrorCount}    任务事件 ${stats.taskEvents} / ${stats.distinctTasks} 个任务\\n诊断总占用 ${totalLogKb} KB / 主日志上限 ${cachedRetentionMb} MB\\n${snapshotLabel}\\n${performanceSummary}\\n${DiagnosticCenter.healthSummary()}"
+        summary.text = "共 ${entries.size} 条记录    崩溃 ${stats.crashes}    错误 ${stats.errors}    警告 ${stats.warnings}    重复故障 ${stats.duplicateFaults}\n当前错误 ${activeErrorCount} / 上轮错误 ${rotatedErrorCount}    任务事件 ${stats.taskEvents} / ${stats.distinctTasks} 个任务\n诊断总占用 ${totalLogKb} KB / 主日志上限 ${cachedRetentionMb} MB\n${snapshotLabel}\n${performanceSummary}\n${DiagnosticCenter.healthSummary()}"
         val query = search.text?.toString()?.trim().orEmpty()
         val taskIdQuery = taskIdFilter.text?.toString()?.trim().orEmpty()
         val operationQuery = operationFilter.text?.toString()?.trim().orEmpty()
@@ -401,13 +401,13 @@ class DiagnosticsActivity : Activity() {
                 return if (value.isBlank()) "—" else value + suffix
             }
             item(
-                "最近采样：${latestSample.time}\\n" +
-                    "进程 PSS：${metric("processPssKb", " KB")}\\n" +
-                    "Java 堆：${metric("javaHeapUsedBytes", " B")} / ${metric("javaHeapMaxBytes", " B")}（${metric("javaHeapUsagePercent", "%")}）\\n" +
-                    "Native 堆：${metric("nativeHeapAllocatedBytes", " B")}\\n" +
-                    "系统可用内存：${metric("systemAvailableMemoryBytes", " B")}\\n" +
-                    "应用私有空间可用：${metric("appInternalAvailableBytes", " B")}\\n" +
-                    "采样时状态：${if (metric("appForeground") == "true") "前台" else "后台"}\\n" +
+                "最近采样：${latestSample.time}\n" +
+                    "进程 PSS：${metric("processPssKb", " KB")}\n" +
+                    "Java 堆：${metric("javaHeapUsedBytes", " B")} / ${metric("javaHeapMaxBytes", " B")}（${metric("javaHeapUsagePercent", "%")}）\n" +
+                    "Native 堆：${metric("nativeHeapAllocatedBytes", " B")}\n" +
+                    "系统可用内存：${metric("systemAvailableMemoryBytes", " B")}\n" +
+                    "应用私有空间可用：${metric("appInternalAvailableBytes", " B")}\n" +
+                    "采样时状态：${if (metric("appForeground") == "true") "前台" else "后台"}\n" +
                     "单核等效 CPU：${metric("cpuSingleCorePercent", "%")} · Java 线程估算：${metric("activeJavaThreadsEstimate")}"
             ) { showEventDetail(latestSample) }
         }
