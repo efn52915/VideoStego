@@ -1,5 +1,6 @@
 package com.example.videostego.archive
 
+import android.content.Context
 import com.example.videostego.ArchiveSafetyPolicy
 import java.io.File
 import java.io.FileInputStream
@@ -25,9 +26,11 @@ internal object SevenZipArchiveCreator {
         splitSizeBytes: Long?,
         bufferSize: Int = 256 * 1024,
         contentCompression: SevenZMethod = SevenZMethod.LZMA2,
+        nativeContext: Context? = null,
+        isCancelled: () -> Boolean = { Thread.currentThread().isInterrupted },
         onProgress: (String, Long, Long, String) -> Unit = { _, _, _, _ -> }
     ): Result = try {
-        createInternal(sources, output, password, splitSizeBytes, bufferSize, contentCompression, onProgress)
+        createInternal(sources, output, password, splitSizeBytes, bufferSize, contentCompression, nativeContext, isCancelled, onProgress)
     } finally {
         // Password ownership is transferred to this operation. Even preflight errors
         // and directory-scan failures must not leave a caller-owned copy in memory.
@@ -42,6 +45,8 @@ internal object SevenZipArchiveCreator {
         splitSizeBytes: Long?,
         bufferSize: Int,
         contentCompression: SevenZMethod,
+        nativeContext: Context?,
+        isCancelled: () -> Boolean,
         onProgress: (String, Long, Long, String) -> Unit
     ): Result {
         if (sources.isEmpty()) throw IOException("没有选择待压缩项目")
@@ -73,6 +78,11 @@ internal object SevenZipArchiveCreator {
         var lastProgress = 0L
         var lastProgressAt = System.nanoTime()
         try {
+            val nativeCreated = NativeSevenZipRunner.canCreate(nativeContext, sources, password, splitSizeBytes, contentCompression)
+            if (nativeCreated) {
+                NativeSevenZipRunner.create(nativeContext!!, sources, partial, totalBytes, isCancelled, onProgress)
+                entries.forEach(::ensureUnchanged)
+            } else {
             val writer = if ((password == null || password.isEmpty())) SevenZOutputFile(partial) else SevenZOutputFile(partial, password)
             writer.use { out ->
                 try {
@@ -154,6 +164,7 @@ internal object SevenZipArchiveCreator {
                 } finally {
                     reusableSourceBuffer?.fill(0)
                 }
+            }
             }
             checkCancelled()
             entries.filter { it.directory }.forEach(::ensureUnchanged)
