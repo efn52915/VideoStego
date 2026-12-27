@@ -28,14 +28,17 @@ grep -q 'MY_VER_MINOR 6' "$SOURCE_DIR/C/7zVersion.h"
 # from JNI. Android 10+ forbids execve() of binaries copied into writable app data.
 BUNDLE="$SOURCE_DIR/CPP/7zip/Bundles/Alone2"
 cp "$ROOT/tools/7zip-native/NativeBridge.cpp" "$BUNDLE/NativeBridge.cpp"
-cat >> "$BUNDLE/makefile.gcc" <<'MAKE_EOF'
-
-# VideoStego JNI bridge: compile the upstream CLI entry point under a private
-# symbol name and expose it only through the JNI bridge.
-OBJS += $O/NativeBridge.o
-$O/NativeBridge.o: NativeBridge.cpp
-	$(CXX) $(CXXFLAGS) $<
-MAKE_EOF
+python3 - "$BUNDLE/makefile.gcc" <<'PY'
+import pathlib, sys
+path = pathlib.Path(sys.argv[1])
+text = path.read_text()
+marker = "include ../../7zip_gcc.mak"
+if text.count(marker) != 1:
+    raise SystemExit("expected one 7zip_gcc.mak include")
+text = text.replace(marker, "OBJS += $O/NativeBridge.o\\n\\n" + marker)
+text += "\\n$O/NativeBridge.o: NativeBridge.cpp\\n\\t$(CXX) $(CXXFLAGS) $<\\n"
+path.write_text(text)
+PY
 
 make --directory="$BUNDLE" --file=makefile.gcc \
   --jobs="${BUILD_JOBS:-2}" \
