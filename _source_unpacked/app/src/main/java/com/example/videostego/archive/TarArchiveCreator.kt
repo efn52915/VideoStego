@@ -71,7 +71,7 @@ object TarArchiveCreator {
                             // GzipParameters.bufferSize is read-only in the bundled
                             // Commons Compress version; buffering is applied to the
                             // underlying stream above instead.
-                            compressionLevel = Deflater.NO_COMPRESSION
+                            setCompressionLevel(Deflater.NO_COMPRESSION)
                         })
                         // BZIP2 and XZ permit concatenated streams. On multi-core devices,
                         // encode fixed-size independent members on two bounded workers and

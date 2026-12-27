@@ -101,7 +101,7 @@ internal object SevenZipArchiveCreator {
                 }
                 out.setContentMethods(listOf(method))
                 entries.forEach { entry ->
-                    checkCancelled()
+                    checkCancelled(isCancelled)
                     ensureUnchanged(entry)
                     // The chosen method is an explicit user setting (including COPY / "仅存储").
                     // Do not silently replace LZMA/LZMA2 with COPY based on file extension:
@@ -112,7 +112,7 @@ internal object SevenZipArchiveCreator {
                     if (!entry.directory) {
                         var copied = 0L
                         fun writeChunk(bytes: ByteArray, count: Int) {
-                            checkCancelled()
+                            checkCancelled(isCancelled)
                             if (count.toLong() > entry.size - copied) throw IOException("源文件在压缩期间增长：${entry.file.name}")
                             out.write(bytes, 0, count)
                             copied = Math.addExact(copied, count.toLong())
@@ -128,7 +128,7 @@ internal object SevenZipArchiveCreator {
                         // Overlap source I/O with the encoder for large entries, regardless of
                         // codec. The writer remains single-threaded and preserves the selected method.
                         if (entry.size >= ArchiveTurboPolicy.READ_AHEAD_MIN_ENTRY_BYTES) {
-                            copied = ArchiveReadPipeline.copy(entry.file, size, ::checkCancelled, ::writeChunk)
+                            copied = ArchiveReadPipeline.copy(entry.file, size, { checkCancelled(isCancelled) }, ::writeChunk)
                             // copy() returns the source byte count; the callback tracks the same
                             // count for overflow protection and progress reporting.
                         } else {
@@ -136,7 +136,7 @@ internal object SevenZipArchiveCreator {
                                 ?: ByteArray(size).also { reusableSourceBuffer = it }
                             Files.newInputStream(entry.file.toPath(), LinkOption.NOFOLLOW_LINKS).use { input ->
                                 while (true) {
-                                    checkCancelled()
+                                    checkCancelled(isCancelled)
                                     val count = ArchiveReadPipeline.readChunk(input, readBuffer)
                                     if (count < 0) break
                                     writeChunk(readBuffer, count)
@@ -163,7 +163,7 @@ internal object SevenZipArchiveCreator {
                 }
             }
             }
-            checkCancelled()
+            checkCancelled(isCancelled)
             entries.filter { it.directory }.forEach(::ensureUnchanged)
             if (!partial.isFile || partial.length() <= 0L) throw IOException("7Z 临时归档为空")
             // Force archive bytes to stable storage before the atomic publish step.
@@ -174,7 +174,7 @@ internal object SevenZipArchiveCreator {
                 1
             } else {
                 val split = SevenZipVolumeSplitter.split(partial, output, splitSizeBytes) { copied, total, volume ->
-                    checkCancelled()
+                    checkCancelled(isCancelled)
                     onProgress("正在生成分卷 $volume", copied, total, output.name)
                 }
                 split.volumeCount
@@ -200,7 +200,7 @@ internal object SevenZipArchiveCreator {
         var scanned = 0L
         var lastScanReportAt = System.nanoTime()
         fun visit(file: File, name: String, depth: Int) {
-            checkCancelled()
+            checkCancelled(isCancelled)
             scanned++
             val scanNow = System.nanoTime()
             if (scanned % 64L == 0L || scanNow - lastScanReportAt >= 200_000_000L) {
@@ -226,7 +226,7 @@ internal object SevenZipArchiveCreator {
                 // for wide folders. Archive entry order is not semantically significant.
                 Files.newDirectoryStream(file.toPath()).use { children ->
                     for (childPath in children) {
-                        checkCancelled()
+                        checkCancelled(isCancelled)
                         val child = childPath.toFile()
                         visit(child, "$safeName/${child.name}", depth + 1)
                     }
@@ -277,7 +277,7 @@ internal object SevenZipArchiveCreator {
     }
 
 
-    private fun checkCancelled() {
-        if (Thread.currentThread().isInterrupted) throw InterruptedException("7Z 创建已取消")
+    private fun checkCancelled(isCancelled: () -> Boolean) {
+        if (isCancelled() || Thread.currentThread().isInterrupted) throw InterruptedException("7Z 创建已取消")
     }
 }
