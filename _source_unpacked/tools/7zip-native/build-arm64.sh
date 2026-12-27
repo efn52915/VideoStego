@@ -35,8 +35,8 @@ text = path.read_text()
 marker = "include ../../7zip_gcc.mak"
 if text.count(marker) != 1:
     raise SystemExit("expected one 7zip_gcc.mak include")
-text = text.replace(marker, "OBJS += $O/NativeBridge.o\\n\\n" + marker)
-text += "\\n$O/NativeBridge.o: NativeBridge.cpp\\n\\t$(CXX) $(CXXFLAGS) $<\\n"
+text = text.replace(marker, "OBJS += $O/NativeBridge.o\n\n" + marker)
+text += "\n$O/NativeBridge.o: NativeBridge.cpp\n\t$(CXX) $(CXXFLAGS) $<\n"
 path.write_text(text)
 PY
 
