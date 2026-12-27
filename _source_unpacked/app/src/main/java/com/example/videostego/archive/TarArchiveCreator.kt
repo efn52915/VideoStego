@@ -48,7 +48,7 @@ object TarArchiveCreator {
             }
         }
         ArchiveSafetyPolicy.validateEntryCount(entries.size, "待创建 TAR")
-        val ioBufferSize = ArchiveTurboPolicy.recommendedBufferBytes(entries.filterNot { it.directory }.map { it.file }, bufferSize, com.example.videostego.core.DevicePerformanceProfile.resolveRuntimeBufferSize(8 * 1024 * 1024))
+        val ioBufferSize = ArchiveTurboPolicy.recommendedBufferBytes(entries.asSequence().filterNot { it.directory }.map { it.file }.asIterable(), bufferSize, com.example.videostego.core.DevicePerformanceProfile.resolveRuntimeBufferSize(8 * 1024 * 1024))
         var processed = 0L
         var lastProgressAt = System.nanoTime()
         fun report(name: String, force: Boolean = false) {

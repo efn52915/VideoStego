@@ -66,7 +66,7 @@ internal object SevenZipArchiveCreator {
             totalBytes += entry.size
         }
         val size = ArchiveTurboPolicy.recommendedBufferBytes(
-            entries.asSequence().filterNot { it.directory }.map { it.file }.toList(),
+            entries.asSequence().filterNot { it.directory }.map { it.file }.asIterable(),
             bufferSize,
             com.example.videostego.core.DevicePerformanceProfile.resolveRuntimeBufferSize(8 * 1024 * 1024)
         )

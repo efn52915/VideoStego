@@ -6,6 +6,9 @@ import org.apache.commons.compress.archivers.sevenz.SevenZMethod
 
 /** Guarded ARM64 fast path using the official 7-Zip engine through JNI. */
 internal object NativeSevenZipRunner {
+    // Native 7-Zip may emit hundreds of progress lines on large archives. Compile the
+    // progress matcher once rather than constructing a Regex for every callback.
+    private val progressPercentPattern = Regex("(?:^|\\s)(\\d{1,3})%")
     fun canCreate(
         sources: List<File>,
         password: CharArray?,
@@ -55,7 +58,7 @@ internal object NativeSevenZipRunner {
             NativeSevenZipOutput { line ->
                 if (recentOutput.size >= 8) recentOutput.removeFirst()
                 recentOutput.addLast(line.take(512))
-                val percent = Regex("(?:^|\\s)(\\d{1,3})%").find(line)
+                val percent = progressPercentPattern.find(line)
                     ?.groupValues?.getOrNull(1)?.toIntOrNull()
                 if (percent != null) {
                     val bounded = percent.coerceIn(0, 99)
@@ -95,7 +98,7 @@ internal object NativeSevenZipRunner {
             NativeSevenZipOutput { line ->
                 if (recentOutput.size >= 8) recentOutput.removeFirst()
                 recentOutput.addLast(line.take(512))
-                val percent = Regex("(?:^|\\s)(\\d{1,3})%").find(line)
+                val percent = progressPercentPattern.find(line)
                     ?.groupValues?.getOrNull(1)?.toIntOrNull()
                 if (percent != null) {
                     val bounded = percent.coerceIn(0, 99)
