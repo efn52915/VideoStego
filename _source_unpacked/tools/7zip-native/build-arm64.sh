@@ -19,7 +19,7 @@ curl --fail --location --retry 3 "$SOURCE_URL" --output "$SOURCE_ARCHIVE"
 tar -xzf "$SOURCE_ARCHIVE" -C "$WORK"
 test -f "$SOURCE_DIR/CPP/7zip/Bundles/Alone2/makefile.gcc"
 grep -q 'MY_VER_MAJOR 26' "$SOURCE_DIR/C/7zVersion.h"
-grep -q 'MY_VER_MINOR 06' "$SOURCE_DIR/C/7zVersion.h"
+grep -q 'MY_VER_MINOR 6' "$SOURCE_DIR/C/7zVersion.h"
 
 # Build the upstream standalone 7zz engine for Android arm64-v8a.
 # This is a native executable, deliberately kept separate from JNI integration:
