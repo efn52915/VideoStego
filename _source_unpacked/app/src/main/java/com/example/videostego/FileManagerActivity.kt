@@ -1167,6 +1167,7 @@ internal var directoryScanPendingSnapshot: Pair<List<File>, Map<File, FileRowMet
     private val apkInstallerDelegate = lazy(LazyThreadSafetyMode.NONE) { FileManagerApkInstaller(this) }
     private val apkInstaller by apkInstallerDelegate
 
+    @androidx.media3.common.util.UnstableApi
     private fun buildUi() {
         buildFileManagerUi()
     }
