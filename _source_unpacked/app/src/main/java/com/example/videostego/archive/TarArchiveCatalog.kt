@@ -4,6 +4,7 @@ import com.example.videostego.ArchiveSafetyPolicy
 import java.io.BufferedInputStream
 import java.io.File
 import java.io.FileInputStream
+import java.io.FilterInputStream
 import java.io.IOException
 import java.io.InputStream
 import java.util.Locale
@@ -30,27 +31,59 @@ internal object TarArchiveCatalog {
         val safeBufferSize = bufferSize.coerceIn(16 * 1024, 1024 * 1024)
         val raw = BufferedInputStream(FileInputStream(archive), safeBufferSize)
         val decoded = openDecodedInput(raw, archive.name, safeBufferSize)
+        val entries = ArrayList<Triple<String, Boolean, Long>>()
         decoded.use { stream ->
-            TarArchiveInputStream(stream).use { tar ->
-                val entries = ArrayList<Triple<String, Boolean, Long>>()
-                var declaredBytes = 0L
+            // Keep the codec open after the TAR end marker so its footer/checksum is
+            // consumed and validated before the browser reports a successful listing.
+            val nonClosing = object : FilterInputStream(stream) {
+                override fun close() {}
+            }
+            TarArchiveInputStream(nonClosing).use { tar ->
+                val buffer = ByteArray(safeBufferSize)
+                var expandedBytes = 0L
                 var entry = tar.nextTarEntry
                 while (entry != null) {
-                    if (isCancelled() || Thread.currentThread().isInterrupted) {
-                        throw InterruptedException("TAR 目录扫描已取消")
-                    }
+                    checkCancelled(isCancelled)
                     ArchiveSafetyPolicy.validateEntryCount(entries.size + 1, "TAR 目录")
-                    if (entry.isFile) {
-                        ArchiveSafetyPolicy.validateDeclaredSize(entry.size, "TAR 条目")
-                        ArchiveSafetyPolicy.validateDeclaredTotalSize(declaredBytes, entry.size, "TAR 压缩包")
-                        declaredBytes = Math.addExact(declaredBytes, entry.size)
+                    ArchiveSafetyPolicy.validateDeclaredSize(entry.size, "TAR 条目")
+                    ArchiveSafetyPolicy.validateDeclaredTotalSize(expandedBytes, entry.size, "TAR 压缩包")
+                    var entryBytes = 0L
+                    while (true) {
+                        checkCancelled(isCancelled)
+                        val count = tar.read(buffer)
+                        if (count < 0) break
+                        ArchiveSafetyPolicy.validateIncomingBytes(entryBytes, expandedBytes, count)
+                        entryBytes = Math.addExact(entryBytes, count.toLong())
+                        expandedBytes = Math.addExact(expandedBytes, count.toLong())
+                    }
+                    if (entry.size >= 0L && entryBytes != entry.size) {
+                        throw IOException("TAR 条目数据长度不匹配：${entry.name}")
                     }
                     entries.add(Triple(entry.name, entry.isDirectory, entry.size.coerceAtLeast(0L)))
                     entry = tar.nextTarEntry
                 }
-                return entries
+            }
+            // TAR end markers may precede the compressed stream footer. Drain the
+            // remaining decoded bytes to validate GZIP/BZIP2/XZ integrity and bound
+            // any trailing expanded data rather than silently accepting a bad trailer.
+            val drainBuffer = ByteArray(safeBufferSize)
+            var trailingBytes = 0L
+            while (true) {
+                checkCancelled(isCancelled)
+                val count = stream.read(drainBuffer)
+                if (count < 0) break
+                val consumed = Math.addExact(expandedBytes, trailingBytes)
+                if (count.toLong() > ArchiveSafetyPolicy.MAX_CARRIER_PAYLOAD_BYTES - consumed) {
+                    throw IOException("TAR 压缩流尾部展开数据超过安全上限")
+                }
+                trailingBytes = Math.addExact(trailingBytes, count.toLong())
             }
         }
+        return entries
+    }
+
+    private fun checkCancelled(isCancelled: () -> Boolean) {
+        if (isCancelled() || Thread.currentThread().isInterrupted) throw InterruptedException("TAR 目录扫描已取消")
     }
 
     internal fun openDecodedInput(raw: InputStream, fileName: String, bufferSize: Int): InputStream {
