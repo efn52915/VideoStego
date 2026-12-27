@@ -1,0 +1,173 @@
+package com.example.videostego.archive
+
+import java.io.File
+import java.lang.management.ManagementFactory
+import java.security.MessageDigest
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** Host-JVM regression benchmark; its measurements are explicitly not Android-device results. */
+class ArchiveCodecBenchmarkTest {
+    private data class Measurement(
+        val name: String,
+        val createMillis: Long,
+        val extractMillis: Long,
+        val archiveBytes: Long,
+        val sampledPeakHeapBytes: Long,
+        val heapDeltaBytes: Long,
+        val cpuMillis: Long
+    )
+
+    @Test
+    fun recordsComparableCreateExtractMeasurementsForTheSameDataset() {
+        val root = createTestTempDir("archive-codec-benchmark-")
+        try {
+            val source = File(root, "benchmark-data").apply { mkdirs() }
+            val nested = File(source, "nested").apply { mkdirs() }
+            File(nested, "empty").mkdirs()
+            // Deterministic mixed data: compressible runs plus less-compressible bytes.
+            val large = ByteArray(8 * 1024 * 1024) { index ->
+                if (index % 4096 < 3072) ((index / 13) % 23).toByte()
+                else ((index * 73 + index / 101 + (index ushr 7)) and 0xff).toByte()
+            }
+            File(nested, "mixed.bin").writeBytes(large)
+            repeat(128) { index ->
+                val directory = File(source, "small/${index / 16}").apply { mkdirs() }
+                File(directory, "item-$index.txt").writeText(
+                    "archive benchmark fixture $index\n".repeat(12), Charsets.UTF_8
+                )
+            }
+            val expected = source.walkTopDown().filter { it.isFile }
+                .associate { it.relativeTo(source).invariantSeparatorsPath to sha256(it) }
+            val inputBytes = source.walkTopDown().filter { it.isFile }.sumOf { it.length() }
+            val archives = File(root, "archives").apply { mkdirs() }
+            val outputRoot = File(root, "outputs").apply { mkdirs() }
+            val measurements = mutableListOf<Measurement>()
+
+            fun measure(name: String, archive: File, create: () -> Unit, extract: (File) -> Unit) {
+                val runtime = Runtime.getRuntime()
+                System.gc()
+                Thread.sleep(40)
+                val baselineHeap = runtime.totalMemory() - runtime.freeMemory()
+                val peakHeap = AtomicLong(baselineHeap)
+                val sampling = AtomicBoolean(true)
+                val sampler = Thread({
+                    while (sampling.get()) {
+                        val used = runtime.totalMemory() - runtime.freeMemory()
+                        peakHeap.accumulateAndGet(used) { current, sample -> maxOf(current, sample) }
+                        try { Thread.sleep(5) } catch (_: InterruptedException) { break }
+                    }
+                }, "archive-benchmark-heap-sampler")
+                val bean = ManagementFactory.getThreadMXBean()
+                val threadId = Thread.currentThread().id
+                val cpuStart = if (bean.isCurrentThreadCpuTimeSupported) bean.getThreadCpuTime(threadId) else -1L
+                sampler.start()
+                val createStart = System.nanoTime()
+                try {
+                    create()
+                    val createMillis = (System.nanoTime() - createStart) / 1_000_000L
+                    val destination = File(outputRoot, name).apply { deleteRecursively() }
+                    val extractStart = System.nanoTime()
+                    extract(destination)
+                    val extractMillis = (System.nanoTime() - extractStart) / 1_000_000L
+                    assertTreeHashes(File(destination, source.name), expected)
+                    val cpuEnd = if (cpuStart >= 0L) bean.getThreadCpuTime(threadId) else -1L
+                    val usedPeak = peakHeap.get().coerceAtLeast(runtime.totalMemory() - runtime.freeMemory())
+                    measurements += Measurement(
+                        name = name,
+                        createMillis = createMillis,
+                        extractMillis = extractMillis,
+                        archiveBytes = archive.length(),
+                        sampledPeakHeapBytes = usedPeak,
+                        heapDeltaBytes = (usedPeak - baselineHeap).coerceAtLeast(0L),
+                        cpuMillis = if (cpuStart >= 0L && cpuEnd >= cpuStart) (cpuEnd - cpuStart) / 1_000_000L else -1L
+                    )
+                } finally {
+                    sampling.set(false)
+                    sampler.interrupt()
+                    sampler.join(2_000L)
+                    assertTrue("heap sampler must stop", !sampler.isAlive)
+                }
+            }
+
+            val zip = File(archives, "plain.zip")
+            measure("ZIP", zip, { Zip4jArchiveCreator.create(zip, listOf(source), 1, null) }) {
+                Zip4jArchiveReader.extract(zip, it, null)
+            }
+            val aesZip = File(archives, "aes256.zip")
+            measure("ZIP-AES256", aesZip, {
+                Zip4jArchiveCreator.create(aesZip, listOf(source), 1, "benchmark-password".toCharArray())
+            }) { Zip4jArchiveReader.extract(aesZip, it, "benchmark-password".toCharArray()) }
+
+            val sevenZip = File(archives, "archive.7z")
+            measure("7Z", sevenZip, { SevenZipArchiveCreator.create(listOf(source), sevenZip, null, null) }) {
+                SevenZipArchiveExtractor.extract(sevenZip, it, null)
+            }
+
+            listOf(
+                "TAR" to "tar",
+                "TAR.GZ" to "tar.gz",
+                "TAR.BZ2" to "tar.bz2",
+                "TAR.XZ" to "tar.xz"
+            ).forEach { (label, format) ->
+                val archive = File(archives, "archive.$format")
+                measure(label, archive, { TarArchiveCreator.create(listOf(source), archive, format) }) {
+                    TarArchiveExtractor.extract(archive, it)
+                }
+            }
+
+            val reportDirectory = File("build/test-results/testDebugUnitTest").apply { mkdirs() }
+            val report = File(reportDirectory, "archive-codec-benchmark.json")
+            val json = buildString {
+                appendLine("{")
+                appendLine("  \"schemaVersion\": 1,")
+                appendLine("  \"measurementScope\": \"host_jvm_not_android_device\",")
+                appendLine("  \"zip64Note\": \"synthetic ZIP64 end-record compatibility is tested separately; this is not a >4GiB throughput run\",")
+                appendLine("  \"javaVersion\": \"${System.getProperty("java.version")}\",")
+                appendLine("  \"availableProcessors\": ${Runtime.getRuntime().availableProcessors()},")
+                appendLine("  \"maxHeapBytes\": ${Runtime.getRuntime().maxMemory()},")
+                appendLine("  \"heapSamplingIntervalMs\": 5,")
+                appendLine("  \"dataset\": {\"fileCount\": ${expected.size}, \"inputBytes\": $inputBytes},")
+                appendLine("  \"results\": [")
+                measurements.forEachIndexed { index, item ->
+                    append("    {\"format\": \"${item.name}\", \"createMillis\": ${item.createMillis}, ")
+                    append("\"extractMillis\": ${item.extractMillis}, \"archiveBytes\": ${item.archiveBytes}, ")
+                    append("\"sampledPeakHeapBytes\": ${item.sampledPeakHeapBytes}, \"heapDeltaBytes\": ${item.heapDeltaBytes}, ")
+                    append("\"currentThreadCpuMillis\": ${item.cpuMillis}}")
+                    appendLine(if (index == measurements.lastIndex) "" else ",")
+                }
+                appendLine("  ]")
+                appendLine("}")
+            }
+            report.writeText(json, Charsets.UTF_8)
+            assertTrue("benchmark JSON report must be generated", report.isFile && report.length() > 0L)
+            assertEquals("all comparable formats must be measured", 7, measurements.size)
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    private fun sha256(file: File): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        file.inputStream().buffered().use { input ->
+            val buffer = ByteArray(64 * 1024)
+            while (true) {
+                val count = input.read(buffer)
+                if (count < 0) break
+                digest.update(buffer, 0, count)
+            }
+        }
+        return digest.digest().joinToString("") { "%02x".format(it) }
+    }
+
+    private fun assertTreeHashes(root: File, expected: Map<String, String>) {
+        assertTrue("extracted root missing: ${root.absolutePath}", root.isDirectory)
+        val actual = root.walkTopDown().filter { it.isFile }
+            .associate { it.relativeTo(root).invariantSeparatorsPath to sha256(it) }
+        assertEquals("extracted file set must match", expected.keys, actual.keys)
+        expected.forEach { (name, digest) -> assertEquals("SHA-256 mismatch: $name", digest, actual[name]) }
+    }
+}
