@@ -15,7 +15,7 @@ import org.apache.commons.compress.archivers.sevenz.SevenZFile
 
 /** Streaming 7Z extraction for single-volume and project-supported .7z.001 sets. */
 internal object SevenZipArchiveExtractor {
-    data class Result(val entryCount: Int, val bytesWritten: Long)
+    data class Result(val entryCount: Int, val bytesWritten: Long, val engine: String = "commons-compress")
 
     @Throws(IOException::class, InterruptedException::class)
     fun extract(
@@ -62,7 +62,7 @@ internal object SevenZipArchiveExtractor {
                 }
                 Files.move(staging.toPath(), destination.toPath())
                 runCatching { onProgress(nativePlan.entryCount, nativeBytes, destination.name) }
-                return Result(nativePlan.entryCount, nativeBytes)
+                return Result(nativePlan.entryCount, nativeBytes, "7zip-26.06-jni-mt")
             }
             open(archive, password).use { input ->
                 // Keep the decoder and output buffers bounded independently of archive size.
