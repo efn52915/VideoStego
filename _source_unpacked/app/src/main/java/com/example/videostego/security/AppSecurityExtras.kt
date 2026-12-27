@@ -11,7 +11,7 @@ import java.security.SecureRandom
 
 /**
  * 专业级安全增强工具：
- * - 安全文件粉碎（随机/零字节覆写后再 delete）
+ * - 尽力覆写后删除文件（闪存和文件系统可能保留旧数据块）
  * - 轻量级隐写载体识别（仅检查尾部/头部魔数，毫秒级不卡顿）
  * - 剪贴板敏感密码定时清空
  */
@@ -28,7 +28,7 @@ internal object AppSecurityExtras {
 
     /**
      * 安全覆写并删除单个文件或目录。
-     * 注意：在闪存/F2FS 上属于尽力而为的应用层安全粉碎，可有效阻止常规恢复软件扫描内容。
+     * 注意：在闪存/F2FS 上属于尽力而为的应用层安全粉碎，不能保证从闪存、快照或底层存储中彻底清除。
      */
     fun shredFile(file: File, passes: Int = 1): Boolean {
         if (java.nio.file.Files.isSymbolicLink(file.toPath())) return false
