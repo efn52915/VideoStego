@@ -10,6 +10,7 @@ on:
       - _source_unpacked/app/build.gradle.kts
       - _source_unpacked/tools/zip4j-aes-patch/**
       - _source_unpacked/app/libs/zip4j-2.11.5.jar
+      - _source_unpacked/tools/7zip-native/**
 jobs:
   android:
     runs-on: ubuntu-latest
@@ -27,7 +28,14 @@ jobs:
           SDKMANAGER="$(find "$ANDROID_HOME/cmdline-tools" -type f -name sdkmanager | head -n 1)"
           test -n "$SDKMANAGER"
           yes | "$SDKMANAGER" --licenses >/dev/null
-          "$SDKMANAGER" --install "platforms;android-36" "build-tools;36.0.0" "platform-tools"
+          "$SDKMANAGER" --install "platforms;android-36" "build-tools;36.0.0" "platform-tools" "ndk;27.2.12479018"
+      - name: Build official 7-Zip 26.06 for Android arm64
+        working-directory: _source_unpacked
+        env:
+          ANDROID_NDK_HOME: ${{ env.ANDROID_HOME }}/ndk/27.2.12479018
+        run: |
+          chmod +x ./tools/7zip-native/build-arm64.sh
+          ./tools/7zip-native/build-arm64.sh
       - name: Rebuild bundled Zip4j AES engine
         working-directory: _source_unpacked
         run: |
