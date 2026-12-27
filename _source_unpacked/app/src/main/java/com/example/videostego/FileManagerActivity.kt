@@ -2143,16 +2143,16 @@ internal var directoryScanPendingSnapshot: Pair<List<File>, Map<File, FileRowMet
             Triple("＃", "校验值（CRC32 / MD5 / SHA-1 / SHA-256）") {
                 ArchiveProDialog.showMultiHashDialog(this, file)
             },
-            Triple("☠", "安全粉碎删除") {
+            Triple("☠", "覆写后删除") {
                 AlertDialog.Builder(this)
-                    .setTitle("安全粉碎确认")
-                    .setMessage("将对「${file.name}」执行随机覆写后永久删除，不可恢复。")
-                    .setPositiveButton("粉碎删除") { _, _ ->
+                    .setTitle("覆写后删除确认")
+                    .setMessage("将尝试随机覆写文件内容后删除。闪存、系统缓存和存储快照可能保留旧数据，无法保证彻底不可恢复。")
+                    .setPositiveButton("覆写并删除") { _, _ ->
                         thread(name = "fm-shred") {
                             val ok = AppSecurityExtras.shredFile(file, passes = 1)
                             runOnUiThread {
                                 if (!isFinishing && !isDestroyed) {
-                                    toast(if (ok) "已完成安全粉碎删除" else "粉碎删除失败")
+                                    toast(if (ok) "文件已覆写并删除（不保证底层数据彻底清除）" else "删除失败")
                                     loadDirectory()
                                 }
                             }
