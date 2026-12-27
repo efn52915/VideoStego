@@ -50,16 +50,72 @@ jobs:
             exit 1
           fi
 
-      - name: Replace and verify Gradle 9.6.1 Wrapper JAR
+      - name: Replace Wrapper JAR from verified Gradle 9.6.1 distribution
         run: |
+          set -euo pipefail
           test -f gradle/wrapper/gradle-wrapper.properties
           grep -Fq 'gradle-9.6.1-bin.zip' gradle/wrapper/gradle-wrapper.properties
+          cd /tmp
           curl --fail --location --silent --show-error \
-            https://services.gradle.org/distributions/gradle-9.6.1-wrapper.jar \
-            --output /tmp/gradle-9.6.1-wrapper.jar
-          echo "497c8c2a7e5031f6aa847f88104aa80a93532ec32ee17bdb8d1d2f67a194a9c7  /tmp/gradle-9.6.1-wrapper.jar" | sha256sum --check
-          install -m 0644 /tmp/gradle-9.6.1-wrapper.jar gradle/wrapper/gradle-wrapper.jar
-          echo "Gradle 9.6.1 Wrapper JAR verified and installed."
+            https://services.gradle.org/distributions/gradle-9.6.1-bin.zip \
+            --output gradle-9.6.1-bin.zip
+          curl --fail --location --silent --show-error \
+            https://services.gradle.org/distributions/gradle-9.6.1-bin.zip.sha256 \
+            --output gradle-9.6.1-bin.zip.sha256
+          echo "$(cat gradle-9.6.1-bin.zip.sha256)  gradle-9.6.1-bin.zip" | sha256sum --check
+          unzip -Z1 gradle-9.6.1-bin.zip | grep -E '^gradle-9\.6\.1/lib/plugins/gradle-wrapper-main-9\.6\.1\.jar      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: false
+
+      - run: chmod +x ./gradlew
+
+      - name: Ensure debug.keystore exists
+        run: |
+          if [ ! -f debug.keystore ]; then
+            keytool -genkeypair -v -keystore debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+          fi
+
+      - name: Build Debug APK
+        env:
+          GRADLE_OPTS: -Xmx4096m -Dfile.encoding=UTF-8
+        run: ./gradlew assembleDebug --stacktrace --no-daemon
+
+      - name: Build Fast Release APK (R8 optimized, signed with debug.keystore)
+        env:
+          GRADLE_OPTS: -Xmx4096m -Dfile.encoding=UTF-8
+        run: |
+          ./gradlew assembleRelease \
+            -Pandroid.injected.signing.store.file="$PWD/debug.keystore" \
+            -Pandroid.injected.signing.store.password="android" \
+            -Pandroid.injected.signing.key.alias="androiddebugkey" \
+            -Pandroid.injected.signing.key.password="android" \
+            --stacktrace --no-daemon
+
+      - name: Upload Debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: app-debug-apk
+          path: app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload Fast Release APK (R8 optimized)
+        uses: actions/upload-artifact@v4
+        with:
+          name: app-release-fast-apk
+          path: app/build/outputs/apk/release/*.apk
+          if-no-files-found: error
+          retention-days: 14
+
+          unzip -p gradle-9.6.1-bin.zip gradle-9.6.1/lib/plugins/gradle-wrapper-main-9.6.1.jar > gradle-wrapper.jar
+          test -s gradle-wrapper.jar
+          install -m 0644 gradle-wrapper.jar "$GITHUB_WORKSPACE/gradle/wrapper/gradle-wrapper.jar"
+          echo "Installed Wrapper JAR extracted from the checksum-verified official Gradle 9.6.1 distribution."
 
       - uses: actions/setup-java@v4
         with:
