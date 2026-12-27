@@ -33,9 +33,12 @@ make --directory="$SOURCE_DIR/CPP/7zip/Bundles/Alone2" \
 
 BINARY="$SOURCE_DIR/CPP/7zip/Bundles/Alone2/_o/7zz"
 test -s "$BINARY"
-"$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf" -h "$BINARY" | grep -q 'AArch64'
+# Capture the complete header before matching it. Piping readelf directly to
+# grep -q can terminate the producer early under pipefail.
+ELF_HEADER="$("$TOOLCHAIN/llvm-readelf" -h "$BINARY")"
+printf '%s\n' "$ELF_HEADER" | grep -q 'AArch64'
 DEST="$ROOT/app/src/main/assets/native/arm64-v8a"
 mkdir -p "$DEST"
 install -m 0755 "$BINARY" "$DEST/7zz"
-"$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-size" "$DEST/7zz"
+"$TOOLCHAIN/llvm-size" "$DEST/7zz"
 sha256sum "$DEST/7zz"
