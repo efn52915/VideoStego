@@ -33,10 +33,10 @@ internal object DiagnosticPerformancePolicy {
         val safeEntries = entryCount.coerceAtLeast(0)
         val throughput = (safeBytes.toDouble() * 1000.0 / safeElapsed.toDouble()).toLong()
         return buildString {
-            append("performanceKind=archiveTask\\n")
-            append("elapsedMs=").append(safeElapsed).append('\\n')
-            append("bytes=").append(safeBytes).append('\\n')
-            append("entries=").append(safeEntries).append('\\n')
+            append("performanceKind=archiveTask\n")
+            append("elapsedMs=").append(safeElapsed).append('\n')
+            append("bytes=").append(safeBytes).append('\n')
+            append("entries=").append(safeEntries).append('\n')
             append("averageBytesPerSecond=").append(throughput)
         }
     }
