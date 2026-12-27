@@ -1,16 +1,13 @@
 name: Android source verification
-# Rebuild the bundled Zip4j AES patch before compiling and running regression tests.
+# Rebuild native/archive engines, run JVM tests and lint, then publish APK/source artifacts.
 on:
+  workflow_dispatch:
   push:
     branches:
       - codex/source-unpack
     paths:
       - .github/workflows/android-ci.yml
-      - _source_unpacked/app/src/**
-      - _source_unpacked/app/build.gradle.kts
-      - _source_unpacked/tools/zip4j-aes-patch/**
-      - _source_unpacked/app/libs/zip4j-2.11.5.jar
-      - _source_unpacked/tools/7zip-native/**
+      - _source_unpacked/**
 jobs:
   android:
     runs-on: ubuntu-latest
@@ -39,32 +36,33 @@ jobs:
         run: |
           chmod +x ./tools/zip4j-aes-patch/rebuild.sh
           ./tools/zip4j-aes-patch/rebuild.sh
-      - name: Build debug APK and run JVM tests
+      - name: Build debug APK, run JVM tests and Android lint
         working-directory: _source_unpacked
         run: |
           chmod +x ./gradlew
-          ./gradlew --no-daemon --stacktrace :app:assembleDebug :app:testDebugUnitTest
+          ./gradlew --no-daemon --stacktrace :app:assembleDebug :app:testDebugUnitTest :app:lintDebug
       - name: Package complete source ZIP
         if: success()
         working-directory: _source_unpacked
         run: |
-          zip -qr "$RUNNER_TEMP/VideoStego_7Z原生引擎整合源码.zip" . \
+          zip -qr "$RUNNER_TEMP/VideoStego_完整源码.zip" . \
             -x "./app/build/*" "./app/build/**" "./.gradle/*" "./.gradle/**"
       - name: Upload complete source ZIP
         if: success()
         uses: actions/upload-artifact@v4
         with:
           name: VideoStego-complete-source
-          path: ${{ runner.temp }}/VideoStego_7Z原生引擎整合源码.zip
+          path: ${{ runner.temp }}/VideoStego_完整源码.zip
           if-no-files-found: error
-      - name: Upload JVM test reports
+      - name: Upload JVM test and lint reports
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: VideoStego-jvm-test-reports
+          name: VideoStego-verification-reports
           path: |
             _source_unpacked/app/build/test-results/testDebugUnitTest/**
             _source_unpacked/app/build/reports/tests/testDebugUnitTest/**
+            _source_unpacked/app/build/reports/lint-results-debug.*
           if-no-files-found: warn
       - name: Upload debug APK
         if: success()
