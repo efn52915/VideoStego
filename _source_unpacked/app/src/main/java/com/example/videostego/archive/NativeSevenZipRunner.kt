@@ -49,6 +49,7 @@ internal object NativeSevenZipRunner {
         val recentOutput = ArrayDeque<String>()
         val exitCode = NativeSevenZipBridge.nativeRun(
             args.toTypedArray(),
+            workingDirectory.absolutePath,
             NativeSevenZipCancel { isCancelled() },
             NativeSevenZipOutput { line ->
                 if (recentOutput.size >= 8) recentOutput.removeFirst()
