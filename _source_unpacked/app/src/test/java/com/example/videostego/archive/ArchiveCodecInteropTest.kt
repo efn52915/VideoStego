@@ -146,12 +146,13 @@ class ArchiveCodecInteropTest {
         expected: Map<String, String>,
         rootName: String
     ) {
-        val args = mutableListOf(sevenZip, "t", archive.absolutePath)
-        if (password != null) args.add(1, "-p$password")
+        val args = mutableListOf(sevenZip, "t")
+        if (password != null) args += "-p$password"
+        args += archive.absolutePath
         runCommand(args, archive.parentFile)
         destination.mkdirs()
         val extract = mutableListOf(sevenZip, "x", "-y", "-o${destination.absolutePath}")
-        if (password != null) extract.add(1, "-p$password")
+        if (password != null) extract += "-p$password"
         extract += archive.absolutePath
         runCommand(extract, archive.parentFile)
         assertTreeHashes(File(destination, rootName), expected)
