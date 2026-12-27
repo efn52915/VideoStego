@@ -14,7 +14,7 @@ import org.apache.commons.compress.archivers.sevenz.SevenZMethodConfiguration
 
 /** Streaming LZMA2 7Z creator with optional AES encryption and standard split volumes. */
 internal object SevenZipArchiveCreator {
-    data class Result(val entryCount: Int, val totalBytes: Long, val volumeCount: Int, val encrypted: Boolean)
+    data class Result(val entryCount: Int, val totalBytes: Long, val volumeCount: Int, val encrypted: Boolean, val engine: String = "commons-compress")
     private data class Entry(val file: File, val name: String, val directory: Boolean, val size: Long, val modified: Long, val canonical: String)
 
     @Throws(IOException::class, InterruptedException::class)
@@ -179,7 +179,7 @@ internal object SevenZipArchiveCreator {
                 }
                 split.volumeCount
             }
-            return Result(entries.size, totalBytes, volumeCount, (password != null && password.isNotEmpty()))
+            return Result(entries.size, totalBytes, volumeCount, (password != null && password.isNotEmpty()), if (nativeCreated) "7zip-26.06-jni-mt" else "commons-compress")
         } catch (error: Throwable) {
             runCatching { partial.delete() }
             throw error
