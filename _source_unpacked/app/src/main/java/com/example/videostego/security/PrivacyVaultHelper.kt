@@ -272,6 +272,9 @@ internal object PrivacyVaultCrypto {
             try {
                 decrypt(encryptedTemp, verificationTemp)
                 check(verificationTemp.length() == file.length()) { "Legacy vault migration size mismatch" }
+                check(
+                    MessageDigest.isEqual(sha256(file), sha256(verificationTemp))
+                ) { "Legacy vault migration content mismatch" }
             } finally {
                 verificationTemp.delete()
             }
@@ -291,6 +294,19 @@ internal object PrivacyVaultCrypto {
         } catch (_: AtomicMoveNotSupportedException) {
             java.nio.file.Files.move(source.toPath(), destination.toPath(), StandardCopyOption.REPLACE_EXISTING)
         }
+    }
+
+    private fun sha256(file: File): ByteArray {
+        val digest = MessageDigest.getInstance("SHA-256")
+        FileInputStream(file).use { input ->
+            val buffer = ByteArray(BUFFER_BYTES)
+            while (true) {
+                val count = input.read(buffer)
+                if (count < 0) break
+                if (count > 0) digest.update(buffer, 0, count)
+            }
+        }
+        return digest.digest()
     }
 
     private fun getOrCreateKey(): java.security.Key {
