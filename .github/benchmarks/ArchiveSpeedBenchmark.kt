@@ -18,7 +18,7 @@ import java.util.concurrent.atomic.AtomicLong
 
 /** On-device archive benchmark for formats the app actually supports. */
 internal object ArchiveSpeedBenchmark {
-    private data class Sample(val createMs: Long?, val extractMs: Long, val size: Long)
+    private data class Sample(val createMs: Long?, val extractMs: Long, val size: Long, val engine: String? = null)
     private data class Result(val name: String, val samples: List<Sample>, val peakPssKb: Long)
 
     private val rar4Fixture = "UmFyIRoHAM+QcwAADQAAAAAAAAAJl3QggCkABwAAAAcAAAACun0Zem4DYz0dMAkAIAAAAEZJTEUxLlRYVGZpbGUxDQo8d3QggCkABwAAAAcAAAAC48NfeHEDYz0dMAkAIAAAAEZJTEUyLlRYVGZpbGUyDQrEPXsAQAcA"
@@ -173,7 +173,8 @@ internal object ArchiveSpeedBenchmark {
                 name: String,
                 extension: String,
                 create: (File) -> Unit,
-                extract: (File, File) -> Unit
+                extract: (File, File) -> Unit,
+                diagnostics: (() -> String)? = null
             ) {
                 val archive = File(root, "$name.$extension")
                 val samples = mutableListOf<Sample>()
@@ -183,6 +184,7 @@ internal object ArchiveSpeedBenchmark {
                     val label = if (round == 0) "预热" else "第${round}次"
                     update("$name：正在创建（$label）")
                     val createMs = elapsed { create(archive) }
+                    val engine = diagnostics?.invoke()
                     checkCancelled()
                     check(archive.isFile && archive.length() > 0L) { "$name 未生成归档" }
                     val archiveSize = archive.length()
@@ -193,7 +195,7 @@ internal object ArchiveSpeedBenchmark {
                     checkCancelled()
                     verifyOutput(destination)
                     destination.deleteRecursively()
-                    if (round > 0) samples += Sample(createMs, extractMs, archiveSize)
+                    if (round > 0) samples += Sample(createMs, extractMs, archiveSize, engine)
                 }
                 archive.delete()
                 results += Result(name, samples, peakPss.get())
@@ -226,16 +228,26 @@ internal object ArchiveSpeedBenchmark {
                 checkCancelled()
                 measureRoundTrip("ZIP", "zip",
                     { archive -> Zip4jArchiveCreator.create(archive, sources, 1, null) },
-                    { archive, destination -> Zip4jArchiveReader.extract(archive, destination, null) })
+                    { archive, destination -> Zip4jArchiveReader.extract(archive, destination, null) },
+                    diagnostics = { "Zip4j compressionLevel=1" })
+                var sevenZipEngine = "未记录"
                 measureRoundTrip("7Z", "7z",
                     { archive ->
-                        SevenZipArchiveCreator.create(
+                        sevenZipEngine = SevenZipArchiveCreator.create(
                             sources, archive, null, null, codecThreads = 2,
                             solidMode = false, compressionLevel = 1, context = context
-                        )
+                        ).engine
                     },
                     { archive, destination ->
                         SevenZipArchiveExtractor.extract(archive, destination, null, context = context)
+                    },
+                    diagnostics = {
+                        val threads = NativeSevenZipRunner.effectiveThreadCount(2)
+                        if (sevenZipEngine.startsWith("7zip")) {
+                            "engine=$sevenZipEngine; nativeThreads=$threads; dictionaryBytes=${NativeSevenZipRunner.dictionaryBytes(totalBytes, threads, Runtime.getRuntime().maxMemory())}; compressionLevel=1; solid=false"
+                        } else {
+                            "engine=$sevenZipEngine; requestedThreads=2; fallback=Commons Compress"
+                        }
                     })
                 listOf(
                     Triple("TAR", "tar", "tar"),
@@ -245,7 +257,15 @@ internal object ArchiveSpeedBenchmark {
                 ).forEach { (name, extension, format) ->
                     measureRoundTrip(name, extension,
                         { archive -> TarArchiveCreator.create(sources, archive, format) },
-                        { archive, destination -> TarArchiveExtractor.extract(archive, destination) })
+                        { archive, destination -> TarArchiveExtractor.extract(archive, destination) },
+                        diagnostics = {
+                            when (format) {
+                                "tar.gz" -> "Deflate compressionLevel=BEST_SPEED"
+                                "tar.bz2" -> "BZIP2 workers=${ParallelArchiveCodecStreams.workerCount()}; memberChunkBytes=${ParallelMemberCompressorOutputStream.DEFAULT_CHUNK_BYTES}"
+                                "tar.xz" -> "XZ workers=${ParallelArchiveCodecStreams.workerCount()}; memberChunkBytes=${ParallelMemberCompressorOutputStream.DEFAULT_CHUNK_BYTES}"
+                                else -> "TAR streaming; no compression codec"
+                            }
+                        })
                 }
                 measureRar("RAR4", rar4Fixture)
                 measureRar("RAR5", rar5Fixture)
@@ -277,6 +297,7 @@ internal object ArchiveSpeedBenchmark {
                         appendLine("解压：${String.format(Locale.ROOT, "%.2f", measuredBytes * 1000.0 / extraction / 1048576.0)} MiB/s（${extraction} ms）")
                     }
                     appendLine("归档大小：${result.samples.map { it.size }.sorted()[1] / 1024} KiB")
+                    result.samples.first().engine?.let { appendLine("实际执行参数：$it") }
                 }
                 appendLine()
                 appendLine("进程峰值内存采样：${peakPss.get()} KiB")
