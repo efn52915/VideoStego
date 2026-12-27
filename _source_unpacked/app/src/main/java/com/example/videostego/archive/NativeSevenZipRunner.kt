@@ -2,6 +2,7 @@ package com.example.videostego.archive
 
 import java.io.File
 import java.io.IOException
+import java.util.ArrayDeque
 import org.apache.commons.compress.archivers.sevenz.SevenZMethod
 
 /** Guarded ARM64 fast path using the official 7-Zip engine through JNI. */
@@ -9,6 +10,13 @@ internal object NativeSevenZipRunner {
     // Native 7-Zip may emit hundreds of progress lines on large archives. Compile the
     // progress matcher once rather than constructing a Regex for every callback.
     private val progressPercentPattern = Regex("(?:^|\\s)(\\d{1,3})%")
+    private const val MAX_NATIVE_THREADS = 4
+
+    internal fun effectiveThreadCount(requested: Int, availableProcessors: Int = Runtime.getRuntime().availableProcessors()): Int =
+        requested.coerceIn(1, minOf(MAX_NATIVE_THREADS, availableProcessors.coerceAtLeast(1)))
+
+    internal fun nativeThreadArgument(requested: Int, availableProcessors: Int = Runtime.getRuntime().availableProcessors()): String =
+        "-mmt=${effectiveThreadCount(requested, availableProcessors)}"
     fun canCreate(
         sources: List<File>,
         password: CharArray?,
@@ -28,6 +36,7 @@ internal object NativeSevenZipRunner {
         sources: List<File>,
         output: File,
         totalBytes: Long,
+        codecThreads: Int,
         isCancelled: () -> Boolean,
         onProgress: (String, Long, Long, String) -> Unit
     ) {
@@ -39,7 +48,7 @@ internal object NativeSevenZipRunner {
         }
         val args = ArrayList<String>(sources.size + 12)
         args.addAll(listOf(
-            "videostego-7zip", "a", "-t7z", "-m0=lzma2", "-mmt=on",
+            "videostego-7zip", "a", "-t7z", "-m0=lzma2", nativeThreadArgument(codecThreads),
             "-mx=1", "-spd", "-y", "-bsp1", "-bso1", output.absolutePath, "--"
         ))
         sources.forEach { source ->
@@ -81,13 +90,14 @@ internal object NativeSevenZipRunner {
         destination: File,
         totalBytes: Long,
         entryCount: Int,
+        codecThreads: Int,
         isCancelled: () -> Boolean,
         onProgress: (Int, Long, String) -> Unit
     ) {
         val workingDirectory = archive.canonicalFile.parentFile
             ?: throw IOException("原生 7Z 解压工作目录无效")
         val args = arrayOf(
-            "videostego-7zip", "x", "-spd", "-y", "-mmt=on", "-bsp1", "-bso1",
+            "videostego-7zip", "x", "-spd", "-y", nativeThreadArgument(codecThreads), "-bsp1", "-bso1",
             "-o${destination.absolutePath}", archive.absolutePath
         )
         val recentOutput = ArrayDeque<String>()

@@ -100,6 +100,7 @@ internal object ArchiveTaskExecutor {
         onProgress: (percent: Int, detail: String, completed: Long, total: Long) -> Unit
     ): Outcome {
         val started = android.os.SystemClock.elapsedRealtime()
+        val runtimeMetrics = ArchiveTaskRuntimeMetrics.start()
         val operation = input.getString(PersistentFileTaskWorker.KEY_OPERATION).orEmpty()
         var outcome: Outcome? = null
         var status = "failed"
@@ -157,7 +158,9 @@ internal object ArchiveTaskExecutor {
                 }
                 PersistentFileTaskWorker.OP_ARCHIVE_CREATE_7Z -> {
                     val engine = outcome?.engine ?: "not_started"
-                    val threads = if (engine == "7zip-26.06-jni-mt") "auto" else "1"
+                    val threads = if (engine == "7zip-26.06-jni-mt") {
+                        com.example.videostego.core.DevicePerformanceProfile.cryptoThreads()
+                    } else 1
                     "codec=$engine; method=${configuredSevenZCompression(context).name}; encoderThreads=$threads; bufferBytes=$buffer"
                 }
                 PersistentFileTaskWorker.OP_ARCHIVE_CREATE_TAR -> {
@@ -175,7 +178,8 @@ internal object ArchiveTaskExecutor {
                 PersistentFileTaskWorker.OP_ARCHIVE_EXTRACT_7Z -> {
                     val engine = outcome?.engine ?: "not_started"
                     if (engine == "7zip-26.06-jni-mt") {
-                        "codec=$engine; format=7z; decoderThreads=auto; bufferBytes=$buffer"
+                        val threads = com.example.videostego.core.DevicePerformanceProfile.cryptoThreads()
+                        "codec=$engine; format=7z; decoderThreads=$threads; bufferBytes=$buffer"
                     } else {
                         "codec=$engine; format=7z; readAheadThresholdBytes=${ArchiveTurboPolicy.READ_AHEAD_MIN_ENTRY_BYTES}; bufferBytes=$buffer"
                     }
@@ -214,11 +218,14 @@ internal object ArchiveTaskExecutor {
             val now = android.os.SystemClock.elapsedRealtime()
             phaseTimes[phase] = (phaseTimes[phase] ?: 0L) + (now - phaseStart).coerceAtLeast(0L)
             val phases = phaseTimes.entries.joinToString(", ") { "${it.key}=${it.value}ms" }
+            val runtime = runCatching { runtimeMetrics.finish().toDiagnosticText() }
+                .getOrDefault("runtimeSampling=unavailable")
             val detail = "operation=$operation; status=$status; elapsedMs=$elapsed; " +
                 "processedBytes=$processedBytes; resultBytes=$resultBytes; sourceArtifactBytes=$sourceArtifactBytes; " +
                 "publishedFileBytes=$publishedFileBytes; totalBytes=$observedTotalBytes; " +
                 "entries=${outcome?.entryCount ?: 0}; progressEvents=$progressEvents; " +
                 "averageProcessedBytesPerSecond=$rate; tuning=[${tuningSummary()}]; " +
+                "runtimeMetrics=[$runtime]; " +
                 "phaseWallTimes=[$phases]; phaseTiming=callback-wall-clock-estimate-not-pure-IO-or-CPU"
             runCatching { DiagnosticCenter.record(context, "诊断", "归档性能摘要", detail) }
         }
@@ -388,6 +395,7 @@ internal object ArchiveTaskExecutor {
                             sources, target, secret?.copyOf(), splitSize,
                             bufferSize = configuredArchiveBufferSize(context),
                             contentCompression = configuredSevenZCompression(context),
+                            codecThreads = com.example.videostego.core.DevicePerformanceProfile.cryptoThreads(),
                             isCancelled = isCancelled
                         ) { phase, done, all, name ->
                             val pct = if (all > 0L) ArchiveProgressMath.percent(done, all) else 0

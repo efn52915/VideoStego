@@ -25,6 +25,7 @@ internal object SevenZipArchiveExtractor {
         selectedNames: Set<String>? = null,
         bufferSize: Int = 8 * 1024 * 1024,
         isCancelled: () -> Boolean = { Thread.currentThread().isInterrupted },
+        codecThreads: Int = NativeSevenZipRunner.effectiveThreadCount(2),
         onProgress: (Int, Long, String) -> Unit = { _, _, _ -> }
     /**
      * onProgress bytes are sequential decompressed bytes consumed from the archive stream,
@@ -50,7 +51,7 @@ internal object SevenZipArchiveExtractor {
                 !archive.name.endsWith(".7z.001", true)) inspectNativePlan(archive) else null
             if (nativePlan != null) {
                 NativeSevenZipRunner.extract(
-                    archive, staging, nativePlan.totalBytes, nativePlan.entryCount, isCancelled
+                    archive, staging, nativePlan.totalBytes, nativePlan.entryCount, codecThreads, isCancelled
                 ) { entries, bytes, name ->
                     checkCancelled(isCancelled)
                     onProgress(entries, bytes, name)
