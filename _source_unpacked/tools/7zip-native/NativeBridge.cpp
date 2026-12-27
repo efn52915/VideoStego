@@ -18,8 +18,8 @@
 #include "../../../7zip/UI/Console/ConsoleClose.h"
 
 extern int Main2(int numArgs, char *args[]);
-extern CStdOutStream *g_StdStream;
-extern CStdOutStream *g_ErrStream;
+CStdOutStream *g_StdStream = nullptr;
+CStdOutStream *g_ErrStream = nullptr;
 
 namespace {
 std::mutex g_engineMutex;
