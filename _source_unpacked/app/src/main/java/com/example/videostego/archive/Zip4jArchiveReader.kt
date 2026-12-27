@@ -480,11 +480,14 @@ internal object Zip4jArchiveReader {
                     } catch (e: java.util.concurrent.CancellationException) {
                         runCatching { output.delete() }
                         throw e
+                    } catch (e: InterruptedIOException) {
+                        runCatching { output.delete() }
+                        throw e
                     } catch (e: Exception) {
                         runCatching { output.delete() }
                         failed += "${header.fileName}（${(e.message ?: "读取失败").take(80)}）"
                     }
-                    onProgress(((index + 1) * 100 / files.size).coerceIn(1, 100), header.fileName, bytes)
+                    onProgress((((index + 1L) * 100L / files.size).toInt()).coerceIn(1, 100), header.fileName, bytes)
                 }
                 if (recovered == 0) throw IOException("没有恢复出完整文件；失败条目：${failed.take(5).joinToString("、")}")
                 checkCancelled()
