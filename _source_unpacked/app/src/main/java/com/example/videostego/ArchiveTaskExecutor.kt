@@ -120,8 +120,12 @@ internal object ArchiveTaskExecutor {
             phaseStart = now
         }
         val measuredProgress: (Int, String, Long, Long) -> Unit = { percent, detail, done, total ->
-            if (done > observedBytes) observedBytes = done
-            if (total > observedTotalBytes) observedTotalBytes = total
+            // Source staging reports compressed input bytes, whereas extraction reports
+            // expanded output bytes. Never mix the two units in throughput diagnostics.
+            if (detail != "读取归档源文件") {
+                if (done > observedBytes) observedBytes = done
+                if (total > observedTotalBytes) observedTotalBytes = total
+            }
             progressEvents++
             val next = when {
                 percent >= 100 -> "completion"
