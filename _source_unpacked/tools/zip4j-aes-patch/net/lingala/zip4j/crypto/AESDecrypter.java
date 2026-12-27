@@ -12,17 +12,14 @@ import java.util.Arrays;
 
 /**
  * Provider-backed, batched WinZip AES-CTR decrypter for Zip4j 2.11.5.
- *
- * Zip4j 2.11.5's stock AESDecrypter invokes its pure-Java AES engine once per
- * 16-byte counter block. This implementation submits a whole read buffer of
- * counter blocks to the platform AES provider in one call. The WinZip AES wire
- * format is unchanged: PBKDF2 key derivation, little-endian 32-bit nonce,
- * AES-ECB-generated CTR keystream, ciphertext HMAC-SHA1, and the 10-byte MAC.
+ * Retains unused CTR keystream bytes across arbitrary input chunk boundaries.
  */
 public class AESDecrypter implements Decrypter {
     private final Cipher aesEcb;
     private final Mac mac;
-    private int nonce = 1;
+    private long nonce = 1L;
+    private final byte[] pendingKeystream = new byte[16];
+    private int pendingOffset = 16;
 
     public AESDecrypter(AESExtraDataRecord aesExtraDataRecord, char[] password,
                         byte[] salt, byte[] passwordVerifier,
@@ -67,42 +64,73 @@ public class AESDecrypter implements Decrypter {
             throw new ZipException("Invalid AES input range");
         }
         if (length == 0) return 0;
-        int blocks = (length + 15) >>> 4;
-        if (nonce <= 0 || (long) nonce + blocks - 1L > 0xffffffffL) {
-            throw new ZipException("WinZip AES counter exhausted");
+
+        // Authenticate the original ciphertext before decrypting it in place.
+        mac.update(buffer, offset, length);
+        int position = offset;
+        int end = offset + length;
+
+        if (pendingOffset < 16) {
+            int count = Math.min(end - position, 16 - pendingOffset);
+            for (int i = 0; i < count; i++) buffer[position + i] ^= pendingKeystream[pendingOffset + i];
+            position += count;
+            pendingOffset += count;
         }
 
+        int fullBlocks = (end - position) / 16;
+        if (fullBlocks > 0) {
+            byte[] counters = createCounters(nonce, fullBlocks);
+            byte[] keyStream = null;
+            try {
+                keyStream = aesEcb.doFinal(counters);
+                int bytes = fullBlocks * 16;
+                for (int i = 0; i < bytes; i++) buffer[position + i] ^= keyStream[i];
+                position += bytes;
+                nonce += fullBlocks;
+            } catch (Exception e) {
+                throw new ZipException("WinZip AES bulk decryption failed", e);
+            } finally {
+                Arrays.fill(counters, (byte) 0);
+                if (keyStream != null) Arrays.fill(keyStream, (byte) 0);
+            }
+        }
+
+        int remaining = end - position;
+        if (remaining > 0) {
+            if (nonce > 0xffffffffL) throw new ZipException("WinZip AES counter exhausted");
+            byte[] counter = createCounters(nonce++, 1);
+            try {
+                byte[] keyStream = aesEcb.doFinal(counter);
+                for (int i = 0; i < remaining; i++) buffer[position + i] ^= keyStream[i];
+                System.arraycopy(keyStream, 0, pendingKeystream, 0, 16);
+                pendingOffset = remaining;
+                Arrays.fill(keyStream, (byte) 0);
+            } catch (Exception e) {
+                throw new ZipException("WinZip AES partial-block decryption failed", e);
+            } finally {
+                Arrays.fill(counter, (byte) 0);
+            }
+        }
+        return length;
+    }
+
+    private static byte[] createCounters(long firstNonce, int blocks) throws ZipException {
+        if (firstNonce <= 0L || firstNonce + blocks - 1L > 0xffffffffL) {
+            throw new ZipException("WinZip AES counter exhausted");
+        }
         byte[] counters = new byte[blocks << 4];
-        byte[] keyStream = null;
-        for (int block = 0, counter = nonce; block < blocks; block++, counter++) {
+        for (int block = 0; block < blocks; block++) {
+            long counter = firstNonce + block;
             int p = block << 4;
             counters[p] = (byte) counter;
             counters[p + 1] = (byte) (counter >>> 8);
             counters[p + 2] = (byte) (counter >>> 16);
             counters[p + 3] = (byte) (counter >>> 24);
         }
-
-        try {
-            // WinZip AES authenticates ciphertext, so update HMAC before XOR decryption.
-            mac.update(buffer, offset, length);
-            keyStream = aesEcb.doFinal(counters);
-            for (int i = 0; i < length; i++) {
-                buffer[offset + i] ^= keyStream[i];
-            }
-            nonce += blocks;
-            return length;
-        } catch (Exception e) {
-            throw new ZipException("WinZip AES bulk decryption failed", e);
-        } finally {
-            Arrays.fill(counters, (byte) 0);
-            if (keyStream != null) Arrays.fill(keyStream, (byte) 0);
-        }
+        return counters;
     }
 
     public byte[] getCalculatedAuthenticationBytes(int length) {
-        // Zip4j's caller always copies the first 10 bytes from this full HMAC-SHA1
-        // result; the argument controls the legacy MacBasedPRF finalization path,
-        // not the returned array length. Preserve that contract exactly.
         return mac.doFinal();
     }
 }
