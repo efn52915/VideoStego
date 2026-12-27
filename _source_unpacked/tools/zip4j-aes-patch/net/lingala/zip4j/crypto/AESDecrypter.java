@@ -20,6 +20,10 @@ public class AESDecrypter implements Decrypter {
     private long nonce = 1L;
     private final byte[] pendingKeystream = new byte[16];
     private int pendingOffset = 16;
+    // Keep read-ahead ciphertext buffered so Zip4j can exclude pushed-back bytes.
+    private static final int MAC_BUFFER_SIZE = 4096;
+    private final byte[] macBuffer = new byte[MAC_BUFFER_SIZE];
+    private int macBufferLength = 0;
 
     public AESDecrypter(AESExtraDataRecord aesExtraDataRecord, char[] password,
                         byte[] salt, byte[] passwordVerifier,
@@ -66,7 +70,7 @@ public class AESDecrypter implements Decrypter {
         if (length == 0) return 0;
 
         // Authenticate the original ciphertext before decrypting it in place.
-        mac.update(buffer, offset, length);
+        updateMac(buffer, offset, length);
         int position = offset;
         int end = offset + length;
 
@@ -130,7 +134,32 @@ public class AESDecrypter implements Decrypter {
         return counters;
     }
 
-    public byte[] getCalculatedAuthenticationBytes(int length) {
+    public byte[] getCalculatedAuthenticationBytes(int numberOfBytesPushedBack) {
+        if (numberOfBytesPushedBack < 0 || numberOfBytesPushedBack > macBufferLength) {
+            throw new IllegalArgumentException("Invalid number of bytes pushed back for AES MAC");
+        }
+        int bytesToAuthenticate = macBufferLength - numberOfBytesPushedBack;
+        if (bytesToAuthenticate > 0) {
+            mac.update(macBuffer, 0, bytesToAuthenticate);
+        }
+        Arrays.fill(macBuffer, (byte) 0);
+        macBufferLength = 0;
         return mac.doFinal();
+    }
+
+    private void updateMac(byte[] buffer, int offset, int length) {
+        if (macBufferLength + length > MAC_BUFFER_SIZE) {
+            mac.update(macBuffer, 0, macBufferLength);
+            Arrays.fill(macBuffer, (byte) 0);
+            macBufferLength = 0;
+        }
+        if (length > MAC_BUFFER_SIZE) {
+            int directLength = length - MAC_BUFFER_SIZE;
+            mac.update(buffer, offset, directLength);
+            offset += directLength;
+            length = MAC_BUFFER_SIZE;
+        }
+        System.arraycopy(buffer, offset, macBuffer, macBufferLength, length);
+        macBufferLength += length;
     }
 }
