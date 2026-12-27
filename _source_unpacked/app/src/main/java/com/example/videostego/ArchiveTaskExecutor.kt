@@ -62,7 +62,8 @@ internal fun configuredSevenZCompression(context: Context): org.apache.commons.c
 internal object ArchiveTaskExecutor {
     data class Outcome(
         val outputPath: String, val entryCount: Int, val bytes: Long, val detail: String,
-        val failedEntries: List<String> = emptyList()
+        val failedEntries: List<String> = emptyList(),
+        val engine: String = "unspecified"
     )
 
     /**
@@ -150,8 +151,11 @@ internal object ArchiveTaskExecutor {
                     }
                     "codec=zip4j; level=$levelName; encryptionMode=$encryption; bufferBytes=$buffer"
                 }
-                PersistentFileTaskWorker.OP_ARCHIVE_CREATE_7Z ->
-                    "codec=commons-compress; method=${configuredSevenZCompression(context).name}; lzma2Preset=min; encoderThreads=1; bufferBytes=$buffer"
+                PersistentFileTaskWorker.OP_ARCHIVE_CREATE_7Z -> {
+                    val engine = outcome?.engine ?: "not_started"
+                    val threads = if (engine == "7zip-26.06-jni-mt") "auto" else "1"
+                    "codec=$engine; method=${configuredSevenZCompression(context).name}; encoderThreads=$threads; bufferBytes=$buffer"
+                }
                 PersistentFileTaskWorker.OP_ARCHIVE_CREATE_TAR -> {
                     val format = input.getString(PersistentFileTaskWorker.KEY_FORMAT) ?: "tar"
                     val codec = when (format) {
@@ -164,8 +168,14 @@ internal object ArchiveTaskExecutor {
                 }
                 PersistentFileTaskWorker.OP_ARCHIVE_EXTRACT_ZIP ->
                     "codec=zip4j; aesDecrypt=platform-provider-batched-ctr-if-encrypted; integrity=zip4j-native-crc-and-aes-authentication; duplicateCrcPass=disabled; readAheadThresholdBytes=${ArchiveTurboPolicy.READ_AHEAD_MIN_ENTRY_BYTES}; bufferBytes=$buffer"
-                PersistentFileTaskWorker.OP_ARCHIVE_EXTRACT_7Z ->
-                    "codec=commons-compress; format=7z; readAheadThresholdBytes=${ArchiveTurboPolicy.READ_AHEAD_MIN_ENTRY_BYTES}; bufferBytes=$buffer"
+                PersistentFileTaskWorker.OP_ARCHIVE_EXTRACT_7Z -> {
+                    val engine = outcome?.engine ?: "not_started"
+                    if (engine == "7zip-26.06-jni-mt") {
+                        "codec=$engine; format=7z; decoderThreads=auto; bufferBytes=$buffer"
+                    } else {
+                        "codec=$engine; format=7z; readAheadThresholdBytes=${ArchiveTurboPolicy.READ_AHEAD_MIN_ENTRY_BYTES}; bufferBytes=$buffer"
+                    }
+                }
                 PersistentFileTaskWorker.OP_ARCHIVE_EXTRACT_TAR ->
                     "codec=commons-compress; format=tar-family; readAheadThresholdBytes=${ArchiveTurboPolicy.READ_AHEAD_MIN_ENTRY_BYTES}; bufferBytes=$buffer"
                 PersistentFileTaskWorker.OP_ARCHIVE_EXTRACT_GZIP ->
@@ -388,7 +398,7 @@ internal object ArchiveTaskExecutor {
                         checkCancelled()
                         val detail = "7Z 创建完成（${result.volumeCount} 卷；写入时 CRC 已计算）"
                         report(100, detail, result.totalBytes, result.totalBytes)
-                        Outcome(publishedPath.absolutePath, result.entryCount, result.totalBytes, detail)
+                        Outcome(publishedPath.absolutePath, result.entryCount, result.totalBytes, detail, engine = result.engine)
                     } catch (error: Throwable) {
                         // Only outputs returned by the creator are task-owned. Never delete a
                         // same-name file that appeared in the output directory after preflight.
@@ -479,7 +489,7 @@ internal object ArchiveTaskExecutor {
                         }
                     )
                     report(100, "解压完成", result.bytesWritten, result.bytesWritten)
-                    Outcome(destination.absolutePath, result.entryCount, result.bytesWritten, "解压完成", result.failedEntries)
+                    Outcome(destination.absolutePath, result.entryCount, result.bytesWritten, "解压完成", result.failedEntries, result.engine)
                 }
                 PersistentFileTaskWorker.OP_ARCHIVE_EXTRACT_GZIP,
                 PersistentFileTaskWorker.OP_ARCHIVE_EXTRACT_BZIP2,
