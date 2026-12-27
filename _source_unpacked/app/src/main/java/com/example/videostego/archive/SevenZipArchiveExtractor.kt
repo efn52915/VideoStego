@@ -1,11 +1,13 @@
 package com.example.videostego.archive
 
+import android.content.Context
 import com.example.videostego.ArchiveSafetyPolicy
 import java.io.BufferedOutputStream
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
 import java.nio.file.Files
+import java.nio.file.LinkOption
 import java.nio.file.Path
 import java.nio.file.SimpleFileVisitor
 import java.nio.file.attribute.BasicFileAttributes
@@ -26,6 +28,7 @@ internal object SevenZipArchiveExtractor {
         bufferSize: Int = 8 * 1024 * 1024,
         isCancelled: () -> Boolean = { Thread.currentThread().isInterrupted },
         codecThreads: Int = NativeSevenZipRunner.effectiveThreadCount(2),
+        context: Context? = null,
         onProgress: (Int, Long, String) -> Unit = { _, _, _ -> }
     /**
      * onProgress bytes are sequential decompressed bytes consumed from the archive stream,
@@ -47,23 +50,33 @@ internal object SevenZipArchiveExtractor {
         var totalRead = 0L
         var synchronousBuffer: ByteArray? = null
         try {
-            val nativePlan = if ((password == null || password.isEmpty()) && selectedNames == null &&
-                !archive.name.endsWith(".7z.001", true)) inspectNativePlan(archive) else null
+            val nativePlan = if (context != null && NativeSevenZipBridge.isAvailable(context) && (password == null || password.isEmpty()) && selectedNames == null &&
+                !archive.name.endsWith(".7z.001", true)) inspectNativePlan(archive, context) else null
             if (nativePlan != null) {
-                NativeSevenZipRunner.extract(
-                    archive, staging, nativePlan.totalBytes, nativePlan.entryCount, codecThreads, isCancelled
-                ) { entries, bytes, name ->
+                try {
+                    NativeSevenZipRunner.extract(
+                        context!!, archive, staging, nativePlan.totalBytes, nativePlan.entryCount, codecThreads, isCancelled
+                    ) { entries, bytes, name ->
+                        checkCancelled(isCancelled)
+                        onProgress(entries, bytes, name)
+                    }
                     checkCancelled(isCancelled)
-                    onProgress(entries, bytes, name)
+                    val nativeBytes = validateNativeOutput(staging, nativePlan.totalBytes)
+                    if (destination.exists() || Files.isSymbolicLink(destination.toPath())) {
+                        throw IOException("解压目标已被其他操作创建")
+                    }
+                    Files.move(staging.toPath(), destination.toPath())
+                    runCatching { onProgress(nativePlan.entryCount, nativeBytes, destination.name) }
+                    return Result(nativePlan.entryCount, nativeBytes, "7zip-26.06-jni-mt-isolated")
+                } catch (cancelled: InterruptedException) {
+                    throw cancelled
+                } catch (nativeFailure: IOException) {
+                    // A failed native attempt is never allowed to contaminate the Java
+                    // fallback tree. Delete without following archive-created symlinks.
+                    deleteTreeNoFollow(staging.toPath())
+                    if (!staging.mkdir()) throw IOException("原生 7Z 失败后无法重建兼容解压目录", nativeFailure)
+                    onProgress(0, 0L, "原生引擎不可用，切换兼容解压引擎")
                 }
-                checkCancelled(isCancelled)
-                val nativeBytes = validateNativeOutput(staging, nativePlan.totalBytes)
-                if (destination.exists() || Files.isSymbolicLink(destination.toPath())) {
-                    throw IOException("解压目标已被其他操作创建")
-                }
-                Files.move(staging.toPath(), destination.toPath())
-                runCatching { onProgress(nativePlan.entryCount, nativeBytes, destination.name) }
-                return Result(nativePlan.entryCount, nativeBytes, "7zip-26.06-jni-mt")
             }
             open(archive, password).use { input ->
                 // Keep the decoder and output buffers bounded independently of archive size.
@@ -200,8 +213,8 @@ internal object SevenZipArchiveExtractor {
     private data class NativePlan(val entryCount: Int, val totalBytes: Long)
 
     /** Metadata-only preflight before handing extraction to the native engine. */
-    private fun inspectNativePlan(archive: File): NativePlan? {
-        if (!NativeSevenZipBridge.isAvailable) return null
+    private fun inspectNativePlan(archive: File, context: Context): NativePlan? {
+        if (!NativeSevenZipBridge.isAvailable(context)) return null
         return try {
             open(archive, null).use { reader ->
                 val guard = ZipSelectionPolicy.EntryPathGuard()
@@ -234,6 +247,22 @@ internal object SevenZipArchiveExtractor {
         } catch (_: Exception) {
             null
         }
+    }
+
+    /** Remove a failed native extraction tree without following symlinks. */
+    private fun deleteTreeNoFollow(root: Path) {
+        if (!Files.exists(root, LinkOption.NOFOLLOW_LINKS)) return
+        Files.walkFileTree(root, object : SimpleFileVisitor<Path>() {
+            override fun visitFile(file: Path, attrs: BasicFileAttributes): FileVisitResult {
+                Files.deleteIfExists(file)
+                return FileVisitResult.CONTINUE
+            }
+            override fun postVisitDirectory(dir: Path, error: IOException?): FileVisitResult {
+                if (error != null) throw error
+                Files.deleteIfExists(dir)
+                return FileVisitResult.CONTINUE
+            }
+        })
     }
 
     /** Verify the native engine's staged tree before the atomic publish. */

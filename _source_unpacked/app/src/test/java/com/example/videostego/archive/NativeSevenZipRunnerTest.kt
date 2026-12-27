@@ -15,4 +15,17 @@ class NativeSevenZipRunnerTest {
         assertEquals(3, NativeSevenZipRunner.effectiveThreadCount(8, 3))
         assertEquals(1, NativeSevenZipRunner.effectiveThreadCount(0, 0))
     }
+
+    @Test
+    fun compressionLevelIsClampedAndPassedToNativeSevenZip() {
+        assertEquals("-mx=0", NativeSevenZipRunner.compressionLevelArgument(-3))
+        assertEquals("-mx=5", NativeSevenZipRunner.compressionLevelArgument(5))
+        assertEquals("-mx=9", NativeSevenZipRunner.compressionLevelArgument(12))
+    }
+
+    @Test
+    fun solidModeIsPassedExplicitlyToNativeSevenZip() {
+        assertEquals("-ms=on", NativeSevenZipRunner.solidModeArgument(true))
+        assertEquals("-ms=off", NativeSevenZipRunner.solidModeArgument(false))
+    }
 }

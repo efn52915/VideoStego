@@ -29,6 +29,9 @@ class VideoStegoApplication : Application(), Configuration.Provider {
             .build()
     override fun onCreate() {
         super.onCreate()
+        // The isolated native 7-Zip process must not initialize WorkManager, diagnostics,
+        // crash recovery, or application-wide observers a second time.
+        if (android.os.Build.VERSION.SDK_INT >= 28 && Application.getProcessName().endsWith(":sevenzip")) return
         com.example.videostego.core.DevicePerformanceProfile.initialize(this)
         DiagnosticLog.bind(this)
         // Reconcile task metadata and UUID-owned transaction artifacts periodically.

@@ -1,5 +1,6 @@
 package com.example.videostego.archive
 
+import android.content.Context
 import java.io.File
 import java.io.IOException
 import java.util.ArrayDeque
@@ -17,6 +18,9 @@ internal object NativeSevenZipRunner {
 
     internal fun nativeThreadArgument(requested: Int, availableProcessors: Int = Runtime.getRuntime().availableProcessors()): String =
         "-mmt=${effectiveThreadCount(requested, availableProcessors)}"
+
+    internal fun solidModeArgument(enabled: Boolean): String = if (enabled) "-ms=on" else "-ms=off"
+    internal fun compressionLevelArgument(level: Int): String = "-mx=${level.coerceIn(0, 9)}"
     /** Conservative heuristic: native codec allocations are not bounded by the Java heap. */
     internal fun dictionaryBytes(totalBytes: Long, threads: Int, heapBytes: Long): Int {
         val mib = 1024 * 1024
@@ -27,25 +31,29 @@ internal object NativeSevenZipRunner {
     }
 
     fun canCreate(
+        context: Context,
         sources: List<File>,
         password: CharArray?,
         splitSizeBytes: Long?,
         method: SevenZMethod
     ): Boolean {
-        if ((password != null && password.isNotEmpty()) || splitSizeBytes != null || sources.isEmpty()) return false
+        if ((password != null && password.isNotEmpty()) || splitSizeBytes != null || sources.isEmpty() || sources.size > 128) return false
         if (method != SevenZMethod.LZMA2) return false
         if (sources.any { it.name.isBlank() || it.name == "." || it.name == ".." || it.name.contains('\\') }) return false
-        if (!NativeSevenZipBridge.isAvailable) return false
+        if (!NativeSevenZipBridge.isAvailable(context)) return false
         val parent = runCatching { sources.first().canonicalFile.parentFile }.getOrNull() ?: return false
         return runCatching { sources.all { it.canonicalFile.parentFile == parent } }.getOrDefault(false)
     }
 
     @Throws(IOException::class, InterruptedException::class)
     fun create(
+        context: Context,
         sources: List<File>,
         output: File,
         totalBytes: Long,
         codecThreads: Int,
+        solidMode: Boolean,
+        compressionLevel: Int,
         isCancelled: () -> Boolean,
         onProgress: (String, Long, Long, String) -> Unit
     ) {
@@ -58,7 +66,8 @@ internal object NativeSevenZipRunner {
         val args = ArrayList<String>(sources.size + 12)
         args.addAll(listOf(
             "videostego-7zip", "a", "-t7z", "-m0=lzma2", nativeThreadArgument(codecThreads),
-            "-mx=1", "-md=${dictionaryBytes(totalBytes, effectiveThreadCount(codecThreads), Runtime.getRuntime().maxMemory())}b", "-spd", "-y", "-bsp1", "-bso1", output.absolutePath, "--"
+            solidModeArgument(solidMode),
+            compressionLevelArgument(compressionLevel), "-md=${dictionaryBytes(totalBytes, effectiveThreadCount(codecThreads), Runtime.getRuntime().maxMemory())}b", "-spd", "-sccUTF-8", "-y", "-bsp1", "-bso1", output.absolutePath, "--"
         ))
         sources.forEach { source ->
             val name = source.name
@@ -69,7 +78,8 @@ internal object NativeSevenZipRunner {
         }
 
         val recentOutput = ArrayDeque<String>()
-        val exitCode = NativeSevenZipBridge.nativeRun(
+        val exitCode = NativeSevenZipBridge.run(
+            context,
             args.toTypedArray(),
             workingDirectory.absolutePath,
             NativeSevenZipCancel { isCancelled() },
@@ -95,6 +105,7 @@ internal object NativeSevenZipRunner {
     }
     @Throws(IOException::class, InterruptedException::class)
     fun extract(
+        context: Context,
         archive: File,
         destination: File,
         totalBytes: Long,
@@ -106,11 +117,12 @@ internal object NativeSevenZipRunner {
         val workingDirectory = archive.canonicalFile.parentFile
             ?: throw IOException("原生 7Z 解压工作目录无效")
         val args = arrayOf(
-            "videostego-7zip", "x", "-spd", "-y", nativeThreadArgument(codecThreads), "-bsp1", "-bso1",
+            "videostego-7zip", "x", "-spd", "-sccUTF-8", "-y", nativeThreadArgument(codecThreads), "-bsp1", "-bso1",
             "-o${destination.absolutePath}", archive.absolutePath
         )
         val recentOutput = ArrayDeque<String>()
-        val exitCode = NativeSevenZipBridge.nativeRun(
+        val exitCode = NativeSevenZipBridge.run(
+            context,
             args,
             workingDirectory.absolutePath,
             NativeSevenZipCancel { isCancelled() },

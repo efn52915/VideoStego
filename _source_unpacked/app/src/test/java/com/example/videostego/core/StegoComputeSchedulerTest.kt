@@ -30,6 +30,14 @@ class StegoComputeSchedulerTest {
             start.countDown()
             jobs.forEach { it.get(10, TimeUnit.SECONDS) }
             assertTrue("global worker limit exceeded: ${peak.get()}", peak.get() <= 4)
+            // Future.get() may wake before FutureTask.done() finishes its
+            // outstanding-counter callback. Wait briefly for scheduler accounting
+            // to settle instead of racing that completion callback.
+            val idleDeadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(2)
+            while (StegoComputeScheduler.snapshot().activeOrQueuedChunks != 0 &&
+                System.nanoTime() < idleDeadline) {
+                Thread.yield()
+            }
             assertEquals(0, StegoComputeScheduler.snapshot().activeOrQueuedChunks)
         } finally {
             callers.shutdownNow()

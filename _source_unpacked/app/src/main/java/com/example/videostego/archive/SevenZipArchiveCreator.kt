@@ -1,5 +1,6 @@
 package com.example.videostego.archive
 
+import android.content.Context
 import com.example.videostego.ArchiveSafetyPolicy
 import java.io.File
 import java.io.FileInputStream
@@ -26,10 +27,13 @@ internal object SevenZipArchiveCreator {
         bufferSize: Int = 256 * 1024,
         contentCompression: SevenZMethod = SevenZMethod.LZMA2,
         codecThreads: Int = NativeSevenZipRunner.effectiveThreadCount(2),
+        solidMode: Boolean = false,
+        compressionLevel: Int = 1,
         isCancelled: () -> Boolean = { Thread.currentThread().isInterrupted },
+        context: Context? = null,
         onProgress: (String, Long, Long, String) -> Unit = { _, _, _, _ -> }
     ): Result = try {
-        createInternal(sources, output, password, splitSizeBytes, bufferSize, contentCompression, codecThreads, isCancelled, onProgress)
+        createInternal(context, sources, output, password, splitSizeBytes, bufferSize, contentCompression, codecThreads, solidMode, compressionLevel, isCancelled, onProgress)
     } finally {
         // Password ownership is transferred to this operation. Even preflight errors
         // and directory-scan failures must not leave a caller-owned copy in memory.
@@ -38,6 +42,7 @@ internal object SevenZipArchiveCreator {
 
     @Throws(IOException::class, InterruptedException::class)
     private fun createInternal(
+        context: Context?,
         sources: List<File>,
         output: File,
         password: CharArray?,
@@ -45,6 +50,8 @@ internal object SevenZipArchiveCreator {
         bufferSize: Int,
         contentCompression: SevenZMethod,
         codecThreads: Int,
+        solidMode: Boolean,
+        compressionLevel: Int,
         isCancelled: () -> Boolean,
         onProgress: (String, Long, Long, String) -> Unit
     ): Result {
@@ -77,22 +84,37 @@ internal object SevenZipArchiveCreator {
         var lastProgress = 0L
         var lastProgressAt = System.nanoTime()
         try {
-            val nativeCreated = NativeSevenZipRunner.canCreate(sources, password, splitSizeBytes, contentCompression)
-            if (nativeCreated) {
-                NativeSevenZipRunner.create(sources, partial, totalBytes, codecThreads, isCancelled, onProgress)
-                entries.forEach(::ensureUnchanged)
-            } else {
+            val nativeEligible = context != null && NativeSevenZipRunner.canCreate(context, sources, password, splitSizeBytes, contentCompression)
+            var nativeUsed = false
+            if (nativeEligible) {
+                try {
+                    NativeSevenZipRunner.create(context!!, sources, partial, totalBytes, codecThreads, solidMode, compressionLevel, isCancelled, onProgress)
+                    entries.forEach(::ensureUnchanged)
+                    nativeUsed = true
+                } catch (cancelled: InterruptedException) {
+                    throw cancelled
+                } catch (nativeFailure: IOException) {
+                    if (solidMode) throw nativeFailure
+                    Files.deleteIfExists(partial.toPath())
+                    onProgress("原生 7Z 引擎不可用，切换兼容引擎", 0L, totalBytes, output.name)
+                }
+            }
+            if (!nativeUsed) {
+            if (solidMode) {
+                throw IOException("当前 7Z 固体模式仅支持可用的 ARM64 原生 LZMA2 快速路径；请关闭固体模式或调整压缩参数")
+            }
             val writer = if ((password == null || password.isEmpty())) SevenZOutputFile(partial) else SevenZOutputFile(partial, password)
             writer.use { out ->
                 try {
-                // Pass a real LZMA2Options object to Commons Compress. A numeric value
-                // here is interpreted by Commons Compress as a dictionary size in BYTES,
-                // not as a speed preset; the old 1-byte mapping therefore failed with
-                // "LZMA2 dictionary size must be at least 4 KiB". PRESET_MIN is the
-                // fastest XZ preset and still supplies a valid dictionary >= 4 KiB.
-                // Keep the user's selected 7Z method and encryption unchanged.
-                val method = if (contentCompression == SevenZMethod.LZMA2) {
-                    val options = org.tukaani.xz.LZMA2Options(org.tukaani.xz.LZMA2Options.PRESET_MIN)
+                // Pass a real LZMA2Options preset to Commons Compress. The selected
+                // compression level is the same 0–9 policy used by the native 7-Zip
+                // command line; level 0 is handled above as COPY / store-only.
+                val level = compressionLevel.coerceIn(0, 9)
+                val method = if (contentCompression == SevenZMethod.LZMA2 && level == 0) {
+                    // Match 7-Zip -mx=0 semantics in the Java fallback: store without compression.
+                    SevenZMethodConfiguration(SevenZMethod.COPY)
+                } else if (contentCompression == SevenZMethod.LZMA2) {
+                    val options = org.tukaani.xz.LZMA2Options(level)
                     val dictionaryBytes = NativeSevenZipRunner.dictionaryBytes(totalBytes, 1, Runtime.getRuntime().maxMemory())
                     options.setDictSize(dictionaryBytes)
                     if (dictionaryBytes < org.tukaani.xz.LZMA2Options.DICT_SIZE_MIN) {
@@ -182,7 +204,7 @@ internal object SevenZipArchiveCreator {
                 }
                 split.volumeCount
             }
-            return Result(entries.size, totalBytes, volumeCount, (password != null && password.isNotEmpty()), if (nativeCreated) "7zip-26.06-jni-mt" else "commons-compress")
+            return Result(entries.size, totalBytes, volumeCount, (password != null && password.isNotEmpty()), if (nativeUsed) "7zip-26.06-jni-mt-isolated" else "commons-compress")
         } catch (error: Throwable) {
             runCatching { partial.delete() }
             throw error

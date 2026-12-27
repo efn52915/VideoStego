@@ -16,13 +16,9 @@
 
 Gradle Wrapper 版本见 `gradle/wrapper/gradle-wrapper.properties`。本轮交付环境没有可用的 Gradle 9.6.1 分发包和完整 Android SDK，因此源码包不附带 APK，也不能宣称 Android 全模块构建或真机验收通过。实际执行过的独立 Kotlin/JVM 冒烟测试及其边界记录在 `UPGRADE_NOTES_20261226.md`。
 
-## 三个整阶段
+## 统一维护范围
 
-1. **归档引擎与数据可靠性**：归档创建/解压、密码、分卷、源文件校验、临时文件发布、取消与异常清理。
-2. **交互与视觉全面升级**：多选快捷入口、主题分类、系统深浅色适配、弹窗一致性、任务中心和顶部信息面板。
-3. **性能治理与完整回归**：目录扫描、排序与缓存、缩略图/内存压力、后台任务恢复、生命周期资源释放和发布前验证。
-
-每个整阶段在同一累计源码上继续修改，完成后交付一次完整源码 ZIP；不交付零散补丁包。任何未完成的构建、互操作或真机验证均明确标注。
+归档引擎、文件管理器、媒体查看、诊断中心、设置与性能治理均属于同一累计工作包。相关修改统一审查和整合，不按模块分批交付；只有完整源码、统一测试和交付记录准备好后才生成最终整包。任何未完成的构建、互操作或真机验证均明确标注。
 
 ## 工程结构
 
@@ -30,3 +26,7 @@ Gradle Wrapper 版本见 `gradle/wrapper/gradle-wrapper.properties`。本轮交�
 - `app/src/test/`：JVM 单元测试。
 - `gradle/`、`gradlew`、Gradle 配置：构建系统。
 - `UPGRADE_NOTES_20261226.md`：本次三大整阶段的累计修改与验证记录。
+
+### Native 7-Zip process isolation
+
+The bundled native 7-Zip library currently targets ARM64 (`arm64-v8a`) only. The ARM64 native 7-Zip engine is loaded only by the non-exported `:sevenzip` service process. The app process communicates with it through a bounded Messenger IPC request channel that forwards progress and cancellation. This isolates the native engine's process-wide working-directory and signal-handler changes from file-manager, media, and UI threads. If the native library is unavailable or a non-solid native attempt fails, eligible operations fall back to the Commons Compress implementation; solid mode remains explicitly limited to the supported native LZMA2 path. Native compression level is controlled by the `sevenz_compression_level` preference (0–9).

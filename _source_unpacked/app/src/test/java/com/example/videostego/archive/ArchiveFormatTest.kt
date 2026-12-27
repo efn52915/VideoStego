@@ -47,7 +47,7 @@ class ArchiveFormatTest {
         assertTrue(ArchiveFormat.SEVEN_ZIP.capabilities.multiVolumeRead)
         assertTrue(ArchiveFormat.SEVEN_ZIP.capabilities.multiVolumeWrite)
         assertTrue(ArchiveFormat.RAR.capabilities.browse)
-        assertTrue(ArchiveFormat.RAR.capabilities.create)
+        assertTrue(!ArchiveFormat.RAR.capabilities.create)
         assertTrue(!ArchiveFormat.RAR.capabilities.encryptedWrite)
         assertTrue(!ArchiveFormat.RAR.capabilities.multiVolumeWrite)
         assertTrue(ArchiveFormat.RAR.capabilities.testIntegrity)

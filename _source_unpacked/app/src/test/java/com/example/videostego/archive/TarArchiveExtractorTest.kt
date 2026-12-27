@@ -89,4 +89,28 @@ class TarArchiveExtractorTest {
         }
     }
 
+    @Test
+    fun cancellationCallbackStopsTarExtractionBeforePublishingOutput() {
+        val root = createTestTempDir("tar-cancel-test-")
+        try {
+            val archive = File(root, "cancel.tar")
+            val content = ByteArray(1024) { 7 }
+            TarArchiveOutputStream(FileOutputStream(archive)).use { output ->
+                val entry = TarArchiveEntry("payload.bin").apply { size = content.size.toLong() }
+                output.putArchiveEntry(entry)
+                output.write(content)
+                output.closeArchiveEntry()
+                output.finish()
+            }
+            val destination = File(root, "cancelled-output")
+            val failure = runCatching {
+                TarArchiveExtractor.extract(archive, destination, isCancelled = { true })
+            }.exceptionOrNull()
+            assertTrue(failure is InterruptedException)
+            assertTrue("cancelled extraction must not publish a destination", !destination.exists())
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
 }

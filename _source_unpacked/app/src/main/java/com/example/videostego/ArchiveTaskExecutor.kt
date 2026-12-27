@@ -39,12 +39,8 @@ internal fun configuredArchiveBufferSize(context: Context): Int {
 
 internal fun configuredSevenZCompression(context: Context): org.apache.commons.compress.archivers.sevenz.SevenZMethod {
     val settings = context.applicationContext.getSharedPreferences("professional_file_manager", Context.MODE_PRIVATE)
-    val selected = when (settings.getString("sevenz_default_method", "默认 7z 压缩方式")) {
-        "LZMA" -> "LZMA"
-        "LZMA2" -> "LZMA2"
-        "仅存储" -> "仅存储"
-        else -> settings.getString("sevenz_method", "LZMA/LZMA2") ?: "LZMA/LZMA2"
-    }
+    // One authoritative setting key drives both native and Java 7z creation paths.
+    val selected = settings.getString("sevenz_method", "LZMA/LZMA2") ?: "LZMA/LZMA2"
     return when (selected) {
         "LZMA" -> org.apache.commons.compress.archivers.sevenz.SevenZMethod.LZMA
         "LZMA2", "LZMA/LZMA2" -> org.apache.commons.compress.archivers.sevenz.SevenZMethod.LZMA2
@@ -396,6 +392,9 @@ internal object ArchiveTaskExecutor {
                             bufferSize = configuredArchiveBufferSize(context),
                             contentCompression = configuredSevenZCompression(context),
                             codecThreads = com.example.videostego.core.DevicePerformanceProfile.cryptoThreads(),
+                            solidMode = context.getSharedPreferences("professional_file_manager", android.content.Context.MODE_PRIVATE).getBoolean("sevenz_solid", false),
+                            compressionLevel = context.getSharedPreferences("professional_file_manager", android.content.Context.MODE_PRIVATE).getInt("sevenz_compression_level", 1).coerceIn(0, 9),
+                            context = context,
                             isCancelled = isCancelled
                         ) { phase, done, all, name ->
                             val pct = if (all > 0L) ArchiveProgressMath.percent(done, all) else 0

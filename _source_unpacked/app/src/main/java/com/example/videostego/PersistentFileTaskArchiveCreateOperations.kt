@@ -113,7 +113,10 @@ internal suspend fun PersistentFileTaskWorker.executeArchiveCreate7ZTask(operati
                                 sources, target, secret, splitSize,
                                 bufferSize = configuredArchiveBufferSize(applicationContext),
                                 contentCompression = configuredSevenZCompression(applicationContext),
-                                codecThreads = com.example.videostego.core.DevicePerformanceProfile.cryptoThreads()
+                                codecThreads = com.example.videostego.core.DevicePerformanceProfile.cryptoThreads(),
+                                solidMode = applicationContext.getSharedPreferences("professional_file_manager", android.content.Context.MODE_PRIVATE).getBoolean("sevenz_solid", false),
+                                compressionLevel = applicationContext.getSharedPreferences("professional_file_manager", android.content.Context.MODE_PRIVATE).getInt("sevenz_compression_level", 1).coerceIn(0, 9),
+                                context = applicationContext
                             ) { phase, processed, total, name ->
                                 if (isStopped) throw InterruptedException("7Z 创建已取消")
                                 if (total > 0L) {
@@ -146,7 +149,7 @@ internal suspend fun PersistentFileTaskWorker.executeArchiveCreate7ZTask(operati
                     } finally {
                         secret?.fill('\u0000')
                     }
-                
+
     }
 
 internal suspend fun PersistentFileTaskWorker.executeArchiveExtract7ZTask(operation: String, sourcePath: String?, targetPath: String?): Result =
@@ -190,7 +193,7 @@ internal suspend fun PersistentFileTaskWorker.executeArchiveExtract7ZTask(operat
                     } finally {
                         secret?.fill('\u0000')
                     }
-                
+
     }
 
 internal suspend fun PersistentFileTaskWorker.executeArchiveCreateTarTask(operation: String, sourcePath: String?, targetPath: String?): Result =
@@ -247,7 +250,7 @@ internal suspend fun PersistentFileTaskWorker.executeArchiveCreateTarTask(operat
                     } finally {
                         if (partial.exists()) runCatching { Files.deleteIfExists(partial.toPath()) }
                     }
-                
+
     }
 
 internal suspend fun PersistentFileTaskWorker.executeArchiveCreateZipTask(operation: String, sourcePath: String?, targetPath: String?): Result =
@@ -344,5 +347,5 @@ internal suspend fun PersistentFileTaskWorker.executeArchiveCreateZipTask(operat
                     } finally {
                         secret?.fill('\u0000')
                     }
-                
+
     }

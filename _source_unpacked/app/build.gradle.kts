@@ -52,6 +52,8 @@ android {
         applicationId = "com.example.videostego"
         minSdk = 29
         targetSdk = 34 // Keep the confirmed Android 14 target baseline.
+        // The bundled native 7-Zip engine is currently built and verified for ARM64 only.
+        ndk { abiFilters += "arm64-v8a" }
         versionCode = 3 // Keep monotonic so 1.0 can install as an update over previous builds.
         versionName = "1.0"
 

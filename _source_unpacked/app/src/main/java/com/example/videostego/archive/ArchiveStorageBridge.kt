@@ -133,7 +133,8 @@ object ArchiveStorageBridge {
                     if (file.name.endsWith(".7z.001", true)) throw IOException("SAF 单文件授权无法解析 7Z 分卷；请从包含全部分卷的目录执行")
                     val result = SevenZipArchiveExtractor.extract(
                         file, destination, password, selectedNames, bufferSize, isCancelled,
-                        codecThreads = com.example.videostego.core.DevicePerformanceProfile.cryptoThreads()
+                        codecThreads = com.example.videostego.core.DevicePerformanceProfile.cryptoThreads(),
+                        context = context.applicationContext
                     ) { count, bytes, name ->
                         if (isCancelled()) throw InterruptedException("归档提取已取消")
                         emitProgress(count, bytes, name)
@@ -141,7 +142,7 @@ object ArchiveStorageBridge {
                     ExtractionResult(format, result.entryCount, result.bytesWritten, engine = result.engine)
                 }
                 ArchiveFormat.RAR -> {
-                    val result = RarArchiveExtractor.extract(file, destination, password, selectedNames, bufferSize) { count, bytes, name ->
+                    val result = RarArchiveExtractor.extract(file, destination, password, selectedNames, bufferSize, isCancelled) { count, bytes, name ->
                         if (isCancelled()) throw InterruptedException("归档提取已取消")
                         emitProgress(count, bytes, name)
                     }
@@ -149,7 +150,7 @@ object ArchiveStorageBridge {
                 }
                 ArchiveFormat.TAR, ArchiveFormat.TAR_GZIP, ArchiveFormat.TAR_BZIP2, ArchiveFormat.TAR_XZ -> {
                     if (password?.isNotEmpty() == true) throw IOException("TAR 格式不支持密码解密")
-                    val result = TarArchiveExtractor.extract(file, destination, selectedNames, bufferSize) { count, bytes, name ->
+                    val result = TarArchiveExtractor.extract(file, destination, selectedNames, bufferSize, isCancelled) { count, bytes, name ->
                         if (isCancelled()) throw InterruptedException("归档提取已取消")
                         emitProgress(count, bytes, name)
                     }

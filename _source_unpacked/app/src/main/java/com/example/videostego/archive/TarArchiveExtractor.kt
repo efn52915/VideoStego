@@ -25,6 +25,7 @@ internal object TarArchiveExtractor {
         destination: File,
         selectedNames: Set<String>? = null,
         bufferSize: Int = 8 * 1024 * 1024,
+        isCancelled: () -> Boolean = { Thread.currentThread().isInterrupted },
         onProgress: (Int, Long, String) -> Unit = { _, _, _ -> }
     /**
      * onProgress bytes are sequential decompressed bytes consumed from the archive stream,
@@ -77,7 +78,7 @@ internal object TarArchiveExtractor {
                     val guard = ZipSelectionPolicy.EntryPathGuard()
                     var entry = input.nextTarEntry
                     while (entry != null) {
-                        checkCancelled()
+                        checkCancelled(isCancelled)
                         ArchiveSafetyPolicy.validateEntryCount(++entries, "TAR 压缩包")
                         val name = try {
                             ZipSelectionPolicy.safeRelativePath(entry.name, entry.isDirectory)
@@ -115,7 +116,7 @@ internal object TarArchiveExtractor {
                             val out = target?.let { BufferedOutputStream(FileOutputStream(it), outputBufferSize) }
                             try {
                                 fun consumeChunk(bytes: ByteArray, count: Int) {
-                                    checkCancelled()
+                                    checkCancelled(isCancelled)
                                     ArchiveSafetyPolicy.validateIncomingBytes(entryBytes, scannedBytes, count)
                                     entryBytes = Math.addExact(entryBytes, count.toLong())
                                     scannedBytes = Math.addExact(scannedBytes, count.toLong())
@@ -132,12 +133,12 @@ internal object TarArchiveExtractor {
                                     }
                                 }
                                 if (chosen && entry.size >= ArchiveTurboPolicy.READ_AHEAD_MIN_ENTRY_BYTES) {
-                                    ArchiveReadPipeline.copyCurrentEntry(input, size, ::checkCancelled, ::consumeChunk)
+                                    ArchiveReadPipeline.copyCurrentEntry(input, size, { checkCancelled(isCancelled) }, ::consumeChunk)
                                 } else {
                                     val readBuffer = synchronousBuffer
                                         ?: ByteArray(size).also { synchronousBuffer = it }
                                     while (true) {
-                                        checkCancelled()
+                                        checkCancelled(isCancelled)
                                         val count = ArchiveReadPipeline.readChunk(input, readBuffer)
                                         if (count < 0) break
                                         consumeChunk(readBuffer, count)
@@ -159,7 +160,7 @@ internal object TarArchiveExtractor {
             }
             if (normalizedSelection != null && extractedEntries == 0) throw IOException("所选项目没有可提取的 TAR 条目")
             onProgress(entries, scannedBytes, archive.name)
-            checkCancelled()
+            checkCancelled(isCancelled)
             if (destination.exists() || Files.isSymbolicLink(destination.toPath())) throw IOException("解压目标已被其他操作创建")
             Files.move(staging.toPath(), destination.toPath())
             return Result(extractedEntries, expanded)
@@ -173,7 +174,7 @@ internal object TarArchiveExtractor {
     }
 
 
-    private fun checkCancelled() {
-        if (Thread.currentThread().isInterrupted) throw InterruptedException("TAR 解压已取消")
+    private fun checkCancelled(isCancelled: () -> Boolean) {
+        if (isCancelled() || Thread.currentThread().isInterrupted) throw InterruptedException("TAR 解压已取消")
     }
 }

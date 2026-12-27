@@ -23,6 +23,7 @@ internal object RarArchiveExtractor {
         password: CharArray?,
         selectedNames: Set<String>? = null,
         bufferSize: Int = 128 * 1024,
+        isCancelled: () -> Boolean = { Thread.currentThread().isInterrupted },
         onProgress: (Int, Long, String) -> Unit = { _, _, _ -> }
     ): Result {
         if (!archiveFile.isFile || !archiveFile.canRead() || Files.isSymbolicLink(archiveFile.toPath())) {
@@ -67,7 +68,7 @@ internal object RarArchiveExtractor {
                 val rootPath = staging.canonicalPath + File.separator
                 val guard = ZipSelectionPolicy.EntryPathGuard()
                 headers.forEach { header ->
-                    checkCancelled()
+                    checkCancelled(isCancelled)
                     ArchiveSafetyPolicy.validateEntryCount(++entryCount, "RAR 压缩包")
                     val redirection = header.redirection
                     if (redirection != null && redirection.type != Rar5RedirType.NONE) {
@@ -103,7 +104,7 @@ internal object RarArchiveExtractor {
                         BufferedOutputStream(FileOutputStream(target), outputBufferSizeForEntry(declared)).use { out ->
                             val entryInput = archive.getInputStream(header)
                             fun writeChunk(bytes: ByteArray, count: Int) {
-                                checkCancelled()
+                                checkCancelled(isCancelled)
                                 ArchiveSafetyPolicy.validateIncomingBytes(entryBytes, totalBytes, count)
                                 entryBytes = Math.addExact(entryBytes, count.toLong())
                                 totalBytes = Math.addExact(totalBytes, count.toLong())
@@ -113,13 +114,13 @@ internal object RarArchiveExtractor {
                             if (!header.isUnpSizeUnknown() && declared >= ArchiveTurboPolicy.READ_AHEAD_MIN_ENTRY_BYTES) {
                                 // The read-ahead pipeline owns and closes large-entry streams.
                                 // Small entries remain in this scope and are closed here.
-                                ArchiveReadPipeline.copy(entryInput, size, ::checkCancelled, ::writeChunk)
+                                ArchiveReadPipeline.copy(entryInput, size, { checkCancelled(isCancelled) }, ::writeChunk)
                             } else {
                                 val readBuffer = synchronousBuffer
                                     ?: ByteArray(size).also { synchronousBuffer = it }
                                 entryInput.use { input ->
                                     while (true) {
-                                        checkCancelled()
+                                        checkCancelled(isCancelled)
                                         val read = ArchiveReadPipeline.readChunk(input, readBuffer)
                                         if (read < 0) break
                                         writeChunk(readBuffer, read)
@@ -136,7 +137,7 @@ internal object RarArchiveExtractor {
                 }
             }
             if (normalizedSelection != null && extractedEntries == 0) throw IOException("所选项目没有可提取的 RAR 条目")
-            checkCancelled()
+            checkCancelled(isCancelled)
             reportProgress(archiveFile.name, force = true)
             if (destination.exists() || Files.isSymbolicLink(destination.toPath())) throw IOException("RAR 解压目标已被其他操作创建")
             Files.move(staging.toPath(), destination.toPath())
@@ -152,7 +153,7 @@ internal object RarArchiveExtractor {
     }
 
 
-    private fun checkCancelled() {
-        if (Thread.currentThread().isInterrupted) throw InterruptedException("RAR 解压已取消")
+    private fun checkCancelled(isCancelled: () -> Boolean) {
+        if (isCancelled() || Thread.currentThread().isInterrupted) throw InterruptedException("RAR 解压已取消")
     }
 }

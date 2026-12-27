@@ -37,7 +37,7 @@ import java.io.File
 internal object ZArchiverSettingsDialog {
     private const val PREF_NAME = "professional_file_manager"
 
-    private val categories = arrayOf("一般设置", "主题", "诊断中心", "用户界面", "文件管理", "压缩设置", "高级设置", "媒体预览", "任务中心", "ROOT", "插件")
+    private val categories = arrayOf("一般设置", "主题", "诊断中心", "用户界面", "文件管理", "压缩设置", "高级设置", "媒体预览", "任务中心", "ROOT")
 
     fun showMainCategories(
         activity: Activity,
@@ -486,17 +486,6 @@ internal object ZArchiverSettingsDialog {
 
                 }
                 "用户界面" -> {
-                    addRow(content, "双界面", "双文件列表界面", checked = false).also { row ->
-                        (row.getChildAt(1) as? SwitchCompat)?.isEnabled = false
-                        // 保留原有设置入口；当前版本双窗口浏览尚未接入可用的布局切换逻辑。
-                        row.setOnClickListener(null)
-                        row.isClickable = false
-                        row.isFocusable = false
-                    }
-                    optionsRow(content, "语言", p.getString("ui_language", "Default") ?: "Default",
-                        arrayOf("Default", "简体中文", "English"),
-                        arrayOf("Default", "简体中文", "English").indexOf(p.getString("ui_language", "Default")).coerceAtLeast(0),
-                        { p.edit().putString("ui_language", arrayOf("Default", "简体中文", "English")[it]).apply() })
                     addRow(content, "工具栏颜色", ZArchiverTheme.COLOR_OPTIONS[ZArchiverTheme.toolbarColorIdx(activity)].first, onClick = {
                         showColorChoice("工具栏颜色", ZArchiverTheme.toolbarColorIdx(activity)) {
                             ZArchiverTheme.saveToolbarColorIdx(activity, it)
@@ -527,7 +516,6 @@ internal object ZArchiverSettingsDialog {
                         }
                     )
                     toggle(content, "进入目录即时缓存", "再次进入已访问目录先显示缓存列表，后台刷新", "dir_list_cache_enabled", true)
-                    toggle(content, "列表动画", "列表增删动画（大目录建议关闭）", "ui_animations", true)
                     addRow(content, "悬浮操作按钮", "显示悬浮操作按钮",
                         themePrefs.getBoolean(ZArchiverTheme.KEY_FAB_ENABLED, true), { enabled ->
                             themePrefs.edit().putBoolean(ZArchiverTheme.KEY_FAB_ENABLED, enabled).apply()
@@ -542,7 +530,6 @@ internal object ZArchiverSettingsDialog {
                         p.getInt("ui_list_item_size", 1).coerceIn(0, 2), { p.edit().putInt("ui_list_item_size", it).apply(); pendingRecreate = true })
                     optionsRow(content, "字体大小", "设置列表项目字体大小", arrayOf("小", "标准", "大"),
                         p.getInt("ui_font_size", 1).coerceIn(0, 2), { p.edit().putInt("ui_font_size", it).apply(); pendingRecreate = true })
-                    toggle(content, "收藏夹面板", "在横屏模式显示收藏夹面板", "ui_favorites_panel", true) { pendingRecreate = true }
                     optionsRow(content, "背景", p.getString("ui_background", "默认") ?: "默认",
                         arrayOf("默认", "浅灰", "纯白"),
                         arrayOf("默认", "浅灰", "纯白").indexOf(p.getString("ui_background", "默认")).coerceAtLeast(0),
@@ -554,7 +541,6 @@ internal object ZArchiverSettingsDialog {
                         runCatching { activity.startActivityForResult(intent, 73108) }
                             .onFailure { toast(activity, "无法打开图片选择器：${it.message}") }
                     })
-                    toggle(content, "动画效果", "使用动画过渡效果", "ui_animations", true) { pendingRecreate = true }
                     toggle(content, "快速滚动", "使用拇指快速滚动", "ui_fast_scroll", true) { pendingRecreate = true }
                 }
                 "文件管理" -> {
@@ -588,16 +574,10 @@ internal object ZArchiverSettingsDialog {
                     toggle(content, "视频缩略图", "显示视频缩略图", "video_thumbnails", true, ::refreshActivitySettings)
                     toggle(content, "专辑封面", "显示音乐文件专辑封面", "audio_album_art", true, ::refreshActivitySettings)
                     toggle(content, "APK 图标", "显示 APK 应用图标", "apk_icons", true, ::refreshActivitySettings)
-                    toggle(content, "压缩文件缩略图", "在压缩文件内显示图片文件缩略图", "archive_thumbnails", true, ::refreshActivitySettings)
                     toggle(content, "方形缩略图", "使用方形缩略图", "square_thumbnails", false, ::refreshActivitySettings)
 
                 }
                 "压缩设置" -> {
-                    toggle(content, "压缩文档内直接打开文件", "打开时不提取小文件", "open_in_archive_direct", true)
-                    optionsRow(content, "7z 压缩方式", p.getString("sevenz_default_method", "默认 7z 压缩方式") ?: "默认 7z 压缩方式",
-                        arrayOf("默认 7z 压缩方式", "LZMA", "LZMA2", "仅存储"),
-                        arrayOf("默认 7z 压缩方式", "LZMA", "LZMA2", "仅存储").indexOf(p.getString("sevenz_default_method", "默认 7z 压缩方式")).coerceAtLeast(0),
-                        { p.edit().putString("sevenz_default_method", arrayOf("默认 7z 压缩方式", "LZMA", "LZMA2", "仅存储")[it]).apply() })
                     optionsRow(content, "ZIP 压缩方式", p.getString("zip_default_method", "默认 ZIP 压缩方式") ?: "默认 ZIP 压缩方式",
                         arrayOf("默认 ZIP 压缩方式", "存储", "最快", "标准", "最佳"),
                         arrayOf("默认 ZIP 压缩方式", "存储", "最快", "标准", "最佳").indexOf(p.getString("zip_default_method", "默认 ZIP 压缩方式")).coerceAtLeast(0),
@@ -607,16 +587,19 @@ internal object ZArchiverSettingsDialog {
                     optionsRow(content, "默认字符编码", "自动识别中文及其他 ZIP 文件名编码；也可手动指定：$cs", charsets,
                         charsets.indexOf(cs).coerceAtLeast(0), { p.edit().putString("zip_filename_charset", charsets[it]).apply() })
                     val cores = Runtime.getRuntime().availableProcessors().coerceAtLeast(1)
-                    val coreValues = (1..cores).map { "$it" }.toTypedArray()
-                    val currentCores = p.getInt("cpu_cores", cores).coerceIn(1, cores)
-                    optionsRow(content, "CPU", "指定你设备 CPU 核心数：$currentCores / $cores", coreValues,
-                        currentCores - 1, { p.edit().putInt("cpu_cores", it + 1).apply() })
-                    toggle(content, "强制允许所有压缩方式", "警告！启用此选项可能会影响稳定性", "force_all_archive_methods", false)
-                    optionsRow(content, "7z 压缩文件压缩方法", p.getString("sevenz_method", "LZMA/LZMA2") ?: "LZMA/LZMA2",
+                    addRow(content, "CPU 核心", "设备检测到 $cores 个逻辑核心；实际并行度由高级设置中的性能档位、线程策略和温度/内存保护统一控制。")
+                    optionsRow(content, "7z 压缩方法", p.getString("sevenz_method", "LZMA/LZMA2") ?: "LZMA/LZMA2",
                         arrayOf("LZMA/LZMA2", "LZMA", "LZMA2", "BZip2"),
                         arrayOf("LZMA/LZMA2", "LZMA", "LZMA2", "BZip2").indexOf(p.getString("sevenz_method", "LZMA/LZMA2")).coerceAtLeast(0),
                         { p.edit().putString("sevenz_method", arrayOf("LZMA/LZMA2", "LZMA", "LZMA2", "BZip2")[it]).apply() })
-                    toggle(content, "7z 压缩文件固体模式", "使用固体模式创建 7z 压缩文件", "sevenz_solid", false)
+                    val sevenZipLevel = p.getInt("sevenz_compression_level", 1).coerceIn(0, 9)
+                    val sevenZipLevels = (0..9).map { level ->
+                        when (level) { 0 -> "0 · 仅存储"; 1 -> "1 · 极速"; in 2..4 -> "$level · 均衡"; else -> "$level · 高压缩" }
+                    }.toTypedArray()
+                    optionsRow(content, "7z 压缩等级", sevenZipLevels[sevenZipLevel], sevenZipLevels, sevenZipLevel,
+                        { p.edit().putInt("sevenz_compression_level", it.coerceIn(0, 9)).apply() })
+                    addRow(content, "7z 等级说明", "0 为仅存储，1 优先速度，9 优先压缩率；LZMA2 的原生和兼容引擎均读取此等级。LZMA/BZip2 使用各自默认参数。")
+                    toggle(content, "7z 压缩文件固体模式", "仅支持 ARM64 原生 LZMA2、未加密且非分卷任务；不满足条件时会明确提示，不会静默忽略", "sevenz_solid", false)
                     val levels = arrayOf("仅存储 STORE", "标准（视频/图片/归档自动存储）", "最大压缩 DEFLATE", "极速（视频/图片/归档自动存储）")
                     val level = p.getInt("compression_level", 1).coerceIn(0, levels.lastIndex)
                     optionsRow(content, "ZIP 压缩等级", levels[level], levels, level,
@@ -641,7 +624,6 @@ internal object ZArchiverSettingsDialog {
                                 else { p.edit().putFloat("za_reference_speed_mbps", value).apply(); render(currentCategory) }
                             }.show().also { FmDialogFactory.applyTheme(it, activity) }
                     })
-                    toggle(content, "pipe 综合操作", "解压/压缩 tar.gz（.tgz）压缩文件", "pipe_stream_ops", true)
                 }
                 "高级设置" -> {
                     val performancePrefs = activity.getSharedPreferences("stego_prefs", Context.MODE_PRIVATE)
@@ -663,7 +645,7 @@ internal object ZArchiverSettingsDialog {
                         })
                     val threadOptions = arrayOf("自动识别", "1 线程", "2 线程", "3 线程", "4 线程")
                     val threadValue = performancePrefs.getInt("performance_crypto_threads", 0).coerceIn(0, 4)
-                    optionsRow(content, "加密并行线程", threadOptions[threadValue], threadOptions, threadValue, {
+                    optionsRow(content, "加密 / 归档并行线程", threadOptions[threadValue], threadOptions, threadValue, {
                         performancePrefs.edit().putInt("performance_crypto_threads", it).apply()
                     })
                     addRow(content, "性能策略说明", "档位只调整 I/O 缓冲和 SGCM0004 加解密并行度，不改变隐藏文件格式、密钥派生参数或认证规则。智能模式会综合 RAM、应用堆上限、CPU 核心数、可用内存和系统温控状态决策。")
@@ -746,26 +728,8 @@ internal object ZArchiverSettingsDialog {
                     addRow(content, "后台归档说明", "压缩和解压任务提交后由前台服务持续执行；收起窗口不会停止任务。")
                 }
                 "ROOT" -> {
-                    val rootMode = p.getString("root_permission_type", "Shizuku") ?: "Shizuku"
-                    addRow(content, "Root 权限类型", "Shizuku / SUI", onClick = {
-                        showChoice("Root 权限类型", arrayOf("Shizuku", "SUI"),
-                            if (rootMode.equals("SUI", true)) 1 else 0) { which ->
-                            p.edit().putString("root_permission_type", if (which == 1) "SUI" else "Shizuku").apply()
-                            render(category)
-                        }
-                    })
-                    toggle(content, "用于 Android/data/obb", "与 SAF 访问相比，操作更快", "root_android_data_enabled", false)
-                    toggle(content, "文件操作", "支持以 Root 身份进行文件操作", "root_file_operations", true)
-                    toggle(content, "修复 SELinux 上下文", "复制到 /data、/system 或 /sys 后恢复默认 SELinux 上下文", "root_restore_selinux", true)
-                    addRow(content, "检测本机权限环境", "查看 Shizuku / Root / 所有文件访问状态", onClick = {
+                    addRow(content, "权限环境检测", "查看 Shizuku、Root 和 Android 所有文件访问授权状态；此页面不会显示尚未接入执行链的虚假开关。", onClick = {
                         com.example.videostego.storage.PrivilegedStorageBridge.showStatusDialog(activity)
-                    })
-                }
-                "插件" -> {
-                    addRow(content, "搜索插件", onClick = {
-                        AlertDialog.Builder(activity).setTitle("搜索插件")
-                            .setMessage("当前版本没有配置外部插件仓库。")
-                            .setPositiveButton("知道了", null).show().also { FmDialogFactory.applyTheme(it, activity) }
                     })
                 }
             }

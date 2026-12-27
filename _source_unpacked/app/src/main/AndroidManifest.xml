@@ -28,7 +28,7 @@
         android:label="@string/app_name"
         android:supportsRtl="true"
         android:theme="@style/AppTheme">
-        
+
         <receiver
             android:name=".ApkBundleInstallStatusReceiver"
             android:exported="false">
@@ -68,6 +68,11 @@
                 android:value="androidx.startup"
                 tools:node="remove" />
         </provider>
+
+        <service
+            android:name=".archive.NativeSevenZipService"
+            android:exported="false"
+            android:process=":sevenzip" />
 
         <service
             android:name=".FileTaskForegroundService"
@@ -134,7 +139,7 @@
             android:label="媒体查看器"
             android:theme="@style/AppTheme"
             android:exported="false" />
-        
+
     </application>
 
 </manifest>

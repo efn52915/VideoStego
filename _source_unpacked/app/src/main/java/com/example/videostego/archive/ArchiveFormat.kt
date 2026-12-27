@@ -24,7 +24,7 @@ enum class ArchiveFormat(
 ) {
     ZIP("ZIP", setOf("zip"), ArchiveCapabilities(true, true, true, updateEntries = true, encryptedRead = true, encryptedWrite = true, multiVolumeRead = true, multiVolumeWrite = true, testIntegrity = true)),
     SEVEN_ZIP("7Z", setOf("7z", "7z.001"), ArchiveCapabilities(true, true, true, updateEntries = true, encryptedRead = true, encryptedWrite = true, multiVolumeRead = true, multiVolumeWrite = true, testIntegrity = true)),
-    RAR("RAR", setOf("rar"), ArchiveCapabilities(true, true, true, encryptedRead = true, encryptedWrite = false, multiVolumeRead = true, multiVolumeWrite = false, testIntegrity = true)),
+    RAR("RAR", setOf("rar"), ArchiveCapabilities(true, false, true, encryptedRead = true, encryptedWrite = false, multiVolumeRead = true, multiVolumeWrite = false, testIntegrity = true)),
     TAR("TAR", setOf("tar"), ArchiveCapabilities(true, true, true, testIntegrity = true)),
     TAR_GZIP("TAR.GZ", setOf("tgz", "tar.gz"), ArchiveCapabilities(true, true, true, testIntegrity = true)),
     TAR_BZIP2("TAR.BZ2", setOf("tbz2", "tbz", "tar.bz2"), ArchiveCapabilities(true, true, true, testIntegrity = true)),

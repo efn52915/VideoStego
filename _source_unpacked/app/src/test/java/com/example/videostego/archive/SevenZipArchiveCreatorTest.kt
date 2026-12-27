@@ -154,4 +154,45 @@ class SevenZipArchiveCreatorTest {
             root.deleteRecursively()
         }
     }
+    @Test
+    fun solidModeRejectsUnsupportedJavaFallbackInsteadOfSilentlyIgnoringSetting() {
+        val root = createTestTempDir("7z-solid-fallback-")
+        try {
+            val source = File(root, "payload.bin").apply { writeText("solid-mode-test") }
+            val output = File(root, "solid-fallback.7z")
+            val error = runCatching {
+                SevenZipArchiveCreator.create(
+                    listOf(source), output, null, null,
+                    contentCompression = org.apache.commons.compress.archivers.sevenz.SevenZMethod.COPY,
+                    solidMode = true
+                )
+            }.exceptionOrNull()
+            assertTrue("unsupported solid-mode fallback must fail explicitly", error is java.io.IOException)
+            assertTrue("failed solid-mode creation must not publish an archive", !output.exists())
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun sevenZipLevelZeroUsesStoreMethodInJavaFallback() {
+        val root = createTestTempDir("7z-level-zero-")
+        try {
+            val source = File(root, "payload.bin").apply { writeBytes(ByteArray(16 * 1024) { it.toByte() }) }
+            val archive = File(root, "stored.7z")
+            SevenZipArchiveCreator.create(
+                listOf(source), archive, null, null,
+                contentCompression = org.apache.commons.compress.archivers.sevenz.SevenZMethod.LZMA2,
+                compressionLevel = 0
+            )
+            org.apache.commons.compress.archivers.sevenz.SevenZFile(archive).use { reader ->
+                val entry = reader.nextEntry
+                assertTrue(entry != null)
+                assertTrue(entry.contentMethods.any { it.method == org.apache.commons.compress.archivers.sevenz.SevenZMethod.COPY })
+            }
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
 }
