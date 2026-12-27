@@ -5,6 +5,7 @@ on:
     branches: [ main, master ]
     paths:
       - '*.zip'
+      - '.github/workflows/build-debug.yml'
   workflow_dispatch:
 
 permissions:
