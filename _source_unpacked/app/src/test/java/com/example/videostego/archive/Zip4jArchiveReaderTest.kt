@@ -432,6 +432,62 @@ class Zip4jArchiveReaderTest {
     }
 
     @Test
+    fun corruptedAesCiphertextIsRejectedByAuthenticationCode() {
+        val root = createTestTempDir("zip-reader-aes-mac-")
+        try {
+            val source = File(root, "payload.bin").apply {
+                writeBytes(ByteArray(256 * 1024) { index -> ((index * 29 + 7) and 0xff).toByte() })
+            }
+            for (mode in 2..3) {
+                val archive = File(root, "aes-$mode.zip")
+                val password = "aes-mode-$mode-auth-test"
+                val writerPassword = password.toCharArray()
+                try {
+                    Zip4jArchiveCreator.createWithProgress(
+                        archive, listOf(source), 0, writerPassword, null, source.length(), null,
+                        { _, _ -> }, encryptionMode = mode
+                    )
+                } finally {
+                    writerPassword.fill('\u0000')
+                }
+
+                java.io.RandomAccessFile(archive, "rw").use { random ->
+                    random.seek(26L)
+                    val nameLength = readLittleEndianShort(random)
+                    val extraLength = readLittleEndianShort(random)
+                    val encryptedDataOffset = 30L + nameLength + extraLength
+                    val saltLength = if (mode == 2) 8L else 16L
+                    val position = encryptedDataOffset + saltLength + 2L + 37L
+                    random.seek(position)
+                    val original = random.readUnsignedByte()
+                    random.seek(position)
+                    random.writeByte(original xor 0x20)
+                }
+
+                val verificationPassword = password.toCharArray()
+                val verificationFailure = try {
+                    runCatching { Zip4jArchiveReader.test(archive, verificationPassword) }.exceptionOrNull()
+                } finally {
+                    verificationPassword.fill('\u0000')
+                }
+                assertTrue("AES mode $mode must reject modified ciphertext through HMAC validation", verificationFailure is Exception)
+
+                val destination = File(root, "out-$mode")
+                val extractionPassword = password.toCharArray()
+                val extractionFailure = try {
+                    runCatching { Zip4jArchiveReader.extract(archive, destination, extractionPassword) }.exceptionOrNull()
+                } finally {
+                    extractionPassword.fill('\u0000')
+                }
+                assertTrue("AES mode $mode extraction must reject modified ciphertext", extractionFailure is Exception)
+                assertFalse("AES mode $mode must not publish partial output", destination.exists())
+            }
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    @Test
     fun corruptedZipCryptoPayloadIsRejectedByCrcValidation() {
         val root = createTestTempDir("zip-reader-zipcrypto-crc-")
         try {

@@ -29,8 +29,8 @@ internal object TarArchiveExtractor {
         isCancelled: () -> Boolean = { Thread.currentThread().isInterrupted },
         onProgress: (Int, Long, String) -> Unit = { _, _, _ -> }
     /**
-     * onProgress bytes are sequential decompressed bytes consumed from the archive stream,
-     * including skipped entries; Result.bytesWritten remains the bytes published to output.
+     * onProgress bytes count regular-file payload bytes consumed, including skipped entries.
+     * TAR headers and trailing codec bytes are excluded; Result.bytesWritten counts published output.
      */
     ): Result {
         if (!archive.isFile || !archive.canRead() || Files.isSymbolicLink(archive.toPath())) {
@@ -167,9 +167,16 @@ internal object TarArchiveExtractor {
                 // Drain the outer codec explicitly so GZIP CRC/ISIZE, BZIP2 and XZ
                 // integrity checks run before staged files are atomically published.
                 val drainBuffer = ByteArray(codecInputBufferSize)
+                var trailingBytes = 0L
                 while (true) {
                     checkCancelled(isCancelled)
-                    if (ArchiveReadPipeline.readChunk(decompressed, drainBuffer) < 0) break
+                    val count = ArchiveReadPipeline.readChunk(decompressed, drainBuffer)
+                    if (count < 0) break
+                    val totalConsumed = scannedBytes + trailingBytes
+                    if (count.toLong() > ArchiveSafetyPolicy.MAX_CARRIER_PAYLOAD_BYTES - totalConsumed) {
+                        throw IOException("TAR 压缩流尾部展开数据超过安全上限")
+                    }
+                    trailingBytes += count.toLong()
                 }
             }
             if (normalizedSelection != null && extractedEntries == 0) throw IOException("所选项目没有可提取的 TAR 条目")

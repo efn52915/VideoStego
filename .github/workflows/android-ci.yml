@@ -8,6 +8,7 @@ on:
     paths:
       - .github/workflows/android-ci.yml
       - _source_unpacked/**
+      - '!_source_unpacked/SOURCE_SHA256SUMS.txt'
 jobs:
   android:
     runs-on: ubuntu-latest
@@ -26,11 +27,42 @@ jobs:
           test -n "$SDKMANAGER"
           yes | "$SDKMANAGER" --licenses >/dev/null
           "$SDKMANAGER" --install "platforms;android-36" "build-tools;36.0.0" "platform-tools" "ndk;27.2.12479018"
-      - name: Build official 7-Zip 26.06 for Android arm64
+      - name: Restore verified 7-Zip ARM64 engine cache
+        id: sevenzip-cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            _source_unpacked/app/src/main/jniLibs/arm64-v8a/libvideostego_7zip.so
+            _source_unpacked/app/src/main/jniLibs/arm64-v8a/libc++_shared.so
+          key: linux-7zip-26.06-ndk27.2-${{ hashFiles('_source_unpacked/tools/7zip-native/**') }}
+      - name: Build or verify official 7-Zip 26.06 for Android arm64
         working-directory: _source_unpacked
+        env:
+          SEVENZIP_CACHE_HIT: ${{ steps.sevenzip-cache.outputs.cache-hit }}
         run: |
-          chmod +x ./tools/7zip-native/build-arm64.sh
-          ./tools/7zip-native/build-arm64.sh
+          LIBDIR=app/src/main/jniLibs/arm64-v8a
+          LIB="$LIBDIR/libvideostego_7zip.so"
+          TOOLCHAIN="$ANDROID_HOME/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          CACHE_VALID=false
+          if [[ "$SEVENZIP_CACHE_HIT" == "true" && -s "$LIB" ]]; then
+            HEADER="$("$TOOLCHAIN/llvm-readelf" -h "$LIB")"
+            SYMBOLS="$("$TOOLCHAIN/llvm-readelf" --dyn-syms "$LIB")"
+            DYNAMIC_INFO="$("$TOOLCHAIN/llvm-readelf" -d "$LIB")"
+            if grep -q 'AArch64' <<< "$HEADER" &&
+               grep -q 'DYN' <<< "$HEADER" &&
+               grep -q 'Java_com_example_videostego_archive_NativeSevenZipBridge_nativeRun' <<< "$SYMBOLS"; then
+              if ! grep -q 'libc++_shared.so' <<< "$DYNAMIC_INFO" || [[ -s "$LIBDIR/libc++_shared.so" ]]; then
+                CACHE_VALID=true
+              fi
+            fi
+          fi
+          if [[ "$CACHE_VALID" == "true" ]]; then
+            echo "Verified cached 7-Zip ARM64 JNI engine"
+          else
+            echo "Cache miss or validation failure; rebuilding native engine"
+            chmod +x ./tools/7zip-native/build-arm64.sh
+            ./tools/7zip-native/build-arm64.sh
+          fi
       - name: Rebuild bundled Zip4j AES engine
         working-directory: _source_unpacked
         run: |
@@ -41,6 +73,16 @@ jobs:
         run: |
           chmod +x ./gradlew
           ./gradlew --no-daemon --stacktrace --continue :app:assembleDebug :app:testDebugUnitTest :app:lintDebug
+      - name: Refresh source SHA-256 manifest after generated engine updates
+        if: success()
+        working-directory: _source_unpacked
+        run: |
+          find . -type f \
+            ! -path './app/build/*' \
+            ! -path './.gradle/*' \
+            ! -path './build/*' \
+            ! -name 'SOURCE_SHA256SUMS.txt' \
+            -printf '%P\\0' | sort -z | xargs -0 -r sha256sum > SOURCE_SHA256SUMS.txt
       - name: Package complete source ZIP
         if: success()
         working-directory: _source_unpacked

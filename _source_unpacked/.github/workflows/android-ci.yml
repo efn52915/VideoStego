@@ -7,75 +7,90 @@ on:
     branches: [ main, codex/source-unpack ]
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
   build:
     runs-on: ubuntu-latest
-
     steps:
-      - name: 检出代码
+      - name: Checkout
         uses: actions/checkout@v4
 
-      - name: 设置 JDK
+      - name: Set up Java
         uses: actions/setup-java@v4
         with:
-          distribution: 'zulu'
-          java-version: 17
+          distribution: temurin
+          java-version: '21'
 
-      - name: 下载 Android 命令行工具
+      - name: Install Android SDK and NDK
         run: |
-          mkdir -p /tmp/android-sdk
-          cd /tmp/android-sdk
-          curl -sL -o cmdline-tools.zip https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip
-          unzip -q cmdline-tools.zip
-          mkdir -p $HOME/android-sdk/cmdline-tools
-          mv cmdline-tools $HOME/android-sdk/cmdline-tools/latest
-          echo "ANDROID_HOME=$HOME/android-sdk" >> $GITHUB_ENV
+          SDKMANAGER="$(find "$ANDROID_HOME/cmdline-tools" -type f -name sdkmanager | head -n 1)"
+          test -n "$SDKMANAGER"
+          yes | "$SDKMANAGER" --licenses >/dev/null || true
+          "$SDKMANAGER" --install "platforms;android-36" "build-tools;36.0.0" "platform-tools" "ndk;27.2.12479018"
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/27.2.12479018" >> "$GITHUB_ENV"
 
-      - name: 接受所有 SDK 许可证
+      - name: Restore verified 7-Zip ARM64 engine cache
+        id: sevenzip-cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            app/src/main/jniLibs/arm64-v8a/libvideostego_7zip.so
+            app/src/main/jniLibs/arm64-v8a/libc++_shared.so
+          key: linux-7zip-26.06-ndk27.2-${{ hashFiles('tools/7zip-native/**') }}
+
+      - name: Build or verify 7-Zip ARM64 JNI engine
+        env:
+          SEVENZIP_CACHE_HIT: ${{ steps.sevenzip-cache.outputs.cache-hit }}
         run: |
-          mkdir -p $ANDROID_HOME/licenses
-          echo "d56f5187479451eabf01fb78af6df7131d6d77cd" > $ANDROID_HOME/licenses/android-sdk-license
-          echo "24333f8a63b6825ea9c5514f83c3827918e89af6" >> $ANDROID_HOME/licenses/android-sdk-license
-          echo "84831b9409646a918e30573bab4c9c91346d8abd" >> $ANDROID_HOME/licenses/android-sdk-license
-          echo "g24333f8a63b6825ea9c5514f83c3827918e89af6" >> $ANDROID_HOME/licenses/android-sdk-license
-          echo "d56f5187479451eabf01fb78af6df7131d6d77cd" > $ANDROID_HOME/licenses/android-sdk-preview-license
-          echo "24333f8a63b6825ea9c5514f83c3827918e89af6" >> $ANDROID_HOME/licenses/android-sdk-preview-license
-          yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --licenses >/dev/null 2>&1 || true
+          LIBDIR=app/src/main/jniLibs/arm64-v8a
+          LIB="$LIBDIR/libvideostego_7zip.so"
+          TOOLCHAIN="$ANDROID_HOME/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          CACHE_VALID=false
+          if [[ "$SEVENZIP_CACHE_HIT" == "true" && -s "$LIB" ]]; then
+            HEADER="$("$TOOLCHAIN/llvm-readelf" -h "$LIB")"
+            SYMBOLS="$("$TOOLCHAIN/llvm-readelf" --dyn-syms "$LIB")"
+            DYNAMIC_INFO="$("$TOOLCHAIN/llvm-readelf" -d "$LIB")"
+            if grep -q 'AArch64' <<< "$HEADER" &&
+               grep -q 'DYN' <<< "$HEADER" &&
+               grep -q 'Java_com_example_videostego_archive_NativeSevenZipBridge_nativeRun' <<< "$SYMBOLS"; then
+              if ! grep -q 'libc++_shared.so' <<< "$DYNAMIC_INFO" || [[ -s "$LIBDIR/libc++_shared.so" ]]; then
+                CACHE_VALID=true
+              fi
+            fi
+          fi
+          if [[ "$CACHE_VALID" == "true" ]]; then
+            echo "Verified cached 7-Zip ARM64 JNI engine"
+          else
+            chmod +x ./tools/7zip-native/build-arm64.sh
+            ./tools/7zip-native/build-arm64.sh
+          fi
 
-      - name: 安装必要 SDK 和 NDK 组件
+      - name: Rebuild bundled Zip4j AES engine
         run: |
-          $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager "platform-tools" "platforms;android-36" "build-tools;36.0.0" "ndk;27.2.12479018"
-          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/27.2.12479018" >> $GITHUB_ENV
+          chmod +x ./tools/zip4j-aes-patch/rebuild.sh
+          ./tools/zip4j-aes-patch/rebuild.sh
 
-      - name: 给 gradlew 添加执行权限
-        run: chmod +x gradlew
-
-      - name: 写入 local.properties
+      - name: Build APK, run JVM tests and Android lint
         run: |
-          echo "sdk.dir=$ANDROID_HOME" > local.properties
+          chmod +x ./gradlew
+          ./gradlew --no-daemon --stacktrace --continue :app:assembleDebug :app:testDebugUnitTest :app:lintDebug
 
-      - name: 编译 ARM64 原生 7-Zip 引擎
-        run: bash tools/7zip-native/build-arm64.sh
-
-      - name: 执行 JVM 单元测试与 Android Lint
-        run: ./gradlew testDebugUnitTest lintDebug --no-daemon
-
-      - name: 编译 Debug APK
-        run: ./gradlew assembleDebug --no-daemon
-
-      - name: 上传测试与 Lint 报告
+      - name: Upload test and lint reports
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: android-test-lint-reports
           path: |
-            app/build/test-results/testDebugUnitTest/**/*.xml
+            app/build/test-results/testDebugUnitTest/**
             app/build/reports/tests/testDebugUnitTest/**
-            app/build/reports/lint-results-debug.html
+            app/build/reports/lint-results-debug.*
           if-no-files-found: warn
           retention-days: 30
 
-      - name: 上传 Debug APK
+      - name: Upload Debug APK
+        if: success()
         uses: actions/upload-artifact@v4
         with:
           name: app-debug-apk
