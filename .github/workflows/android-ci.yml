@@ -44,6 +44,19 @@ jobs:
         run: |
           chmod +x ./gradlew
           ./gradlew --no-daemon --stacktrace :app:assembleDebug :app:testDebugUnitTest
+      - name: Package complete source ZIP
+        if: success()
+        working-directory: _source_unpacked
+        run: |
+          zip -qr "$RUNNER_TEMP/VideoStego_7Z原生引擎整合源码.zip" . \
+            -x "./app/build/*" "./app/build/**" "./.gradle/*" "./.gradle/**"
+      - name: Upload complete source ZIP
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: VideoStego-complete-source
+          path: ${{ runner.temp }}/VideoStego_7Z原生引擎整合源码.zip
+          if-no-files-found: error
       - name: Upload JVM test reports
         if: always()
         uses: actions/upload-artifact@v4
