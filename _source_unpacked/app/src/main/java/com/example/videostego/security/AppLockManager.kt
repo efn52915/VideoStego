@@ -10,7 +10,7 @@ import android.widget.TextView
 import android.widget.Toast
 
 /**
- * 零新依赖的应用锁管理器（SHA-256 加盐 PIN 哈希，绝不保存明文密码）。
+ * 应用锁使用 PBKDF2-HMAC-SHA256 加盐 PIN 哈希，不保存明文密码；旧 SHA-256 凭据会在验证成功后自动升级。
  * 提供 30 秒解锁宽限期，避免调用系统文件选择器或分享后反复弹出。
  */
 internal object AppLockManager {
@@ -116,7 +116,7 @@ internal object AppLockManager {
                     v1 != v2 -> Toast.makeText(activity, "两次输入不一致", Toast.LENGTH_SHORT).show()
                     else -> {
                         setPin(activity, v1)
-                        Toast.makeText(activity, "应用锁已启用（加盐 SHA-256 存储）", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(activity, "应用锁已启用（PBKDF2 加密存储）", Toast.LENGTH_SHORT).show()
                     }
                 }
             }
