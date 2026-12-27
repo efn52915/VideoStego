@@ -26,7 +26,120 @@ jobs:
         run: |
           if [[ "${{ github.event_name }}" == "workflow_dispatch" ]]; then
             echo "should_build=true" >> "$GITHUB_OUTPUT"
-          elif git diff-tree --no-commit-id --diff-filter=AM --name-only -r HEAD | grep -qiE '\.zip$'; then
+          elif git diff-tree --no-commit-id --diff-filter=AM --name-only -r HEAD | grep -qiE '(^|/)[^/]+\.zip$|^\.github/workflows/build-debug\.yml
+            echo "should_build=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "Only deleted/non-zip change detected. Skip APK build."
+            echo "should_build=false" >> "$GITHUB_OUTPUT"
+          fi
+
+  build:
+    needs: check
+    if: needs.check.outputs.should_build == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Unpack project zip
+        shell: bash
+        run: |
+          set -euo pipefail
+          ZIP_FILE="$(find . -maxdepth 1 -type f -name '*.zip' -print -quit)"
+          if [[ -z "$ZIP_FILE" ]]; then
+            echo "No project ZIP file found."
+            exit 1
+          fi
+          unzip -oq "$ZIP_FILE" -d .
+          test -f gradle/wrapper/gradle-wrapper.properties
+
+      - name: Download and verify Gradle 9.6.1
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd /tmp
+          curl --fail --location --silent --show-error \
+            https://services.gradle.org/distributions/gradle-9.6.1-bin.zip \
+            --output gradle-9.6.1-bin.zip
+          curl --fail --location --silent --show-error \
+            https://services.gradle.org/distributions/gradle-9.6.1-bin.zip.sha256 \
+            --output gradle-9.6.1-bin.zip.sha256
+          echo "$(tr -d '[:space:]' < gradle-9.6.1-bin.zip.sha256)  gradle-9.6.1-bin.zip" | sha256sum --check
+          unzip -q gradle-9.6.1-bin.zip
+
+      - name: Regenerate official Gradle Wrapper
+        shell: bash
+        run: |
+          set -euo pipefail
+          grep -Fq 'gradle-9.6.1-bin.zip' gradle/wrapper/gradle-wrapper.properties
+          /tmp/gradle-9.6.1/bin/gradle wrapper --gradle-version 9.6.1 --distribution-type bin
+          test -s gradle/wrapper/gradle-wrapper.jar
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: false
+
+      - name: Inspect PDF and crypto dependencies
+        shell: bash
+        run: |
+          echo '===== PROJECT BUILD FILES ====='
+          find . -maxdepth 5 -type f -name 'build.gradle' -o -name 'build.gradle.kts' -o -name 'libs.versions.toml' -o -name '*proguard*.pro' | sort
+          echo '===== APP BUILD CONFIG ====='
+          for f in app/build.gradle app/build.gradle.kts app/proguard-rules.pro; do
+            if [[ -f "$f" ]]; then echo "----- $f -----"; sed -n '1,260p' "$f"; fi
+          done
+          echo '===== BCPROV DEPENDENCY ====='
+          ./gradlew :app:dependencyInsight --dependency bcprov --configuration releaseRuntimeClasspath --no-daemon || true
+          echo '===== BCPKIX DEPENDENCY ====='
+          ./gradlew :app:dependencyInsight --dependency bcpkix --configuration releaseRuntimeClasspath --no-daemon || true
+          echo '===== PDFBOX DEPENDENCY ====='
+          ./gradlew :app:dependencyInsight --dependency pdfbox --configuration releaseRuntimeClasspath --no-daemon || true
+
+      - name: Build Debug APK
+        env:
+          GRADLE_OPTS: -Xmx4096m -Dfile.encoding=UTF-8
+        run: chmod +x ./gradlew && ./gradlew assembleDebug --stacktrace --no-daemon
+
+      - name: Ensure debug.keystore exists
+        shell: bash
+        run: |
+          if [[ ! -f debug.keystore ]]; then
+            keytool -genkeypair -v -keystore debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+          fi
+
+      - name: Build Fast Release APK (R8 optimized, signed with debug.keystore)
+        env:
+          GRADLE_OPTS: -Xmx4096m -Dfile.encoding=UTF-8
+        shell: bash
+        run: |
+          ./gradlew assembleRelease \
+            -Pandroid.injected.signing.store.file="$PWD/debug.keystore" \
+            -Pandroid.injected.signing.store.password="android" \
+            -Pandroid.injected.signing.key.alias="androiddebugkey" \
+            -Pandroid.injected.signing.key.password="android" \
+            --stacktrace --no-daemon
+
+      - name: Upload Debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: app-debug-apk
+          path: app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload Fast Release APK (R8 optimized)
+        uses: actions/upload-artifact@v4
+        with:
+          name: app-release-fast-apk
+          path: app/build/outputs/apk/release/*.apk
+          if-no-files-found: error
+          retention-days: 14
+; then
             echo "should_build=true" >> "$GITHUB_OUTPUT"
           else
             echo "Only deleted/non-zip change detected. Skip APK build."
