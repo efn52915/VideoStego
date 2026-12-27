@@ -92,7 +92,7 @@ class DiagnosticsActivity : Activity() {
         val severityLabels = listOf("全部", "错误", "警告", "信息")
         val severityValues = listOf("全部", "ERROR", "WARN", "INFO")
         filters.addView(makeSpinner(severityLabels) { severity = severityValues[severityLabels.indexOf(it).coerceAtLeast(0)]; render() }, LinearLayout.LayoutParams(0, dp(44), 1f))
-        filters.addView(makeSpinner(listOf("全部", "导航", "崩溃", "性能", "界面", "隐藏", "提取", "压缩", "解压", "文件管理", "缩略图与图标", "图标", "文件操作", "缓存", "任务", "运行", "存储", "权限", "诊断")) { category = it; render() }, LinearLayout.LayoutParams(0, dp(44), 1f))
+        filters.addView(makeSpinner(listOf("全部", "导航", "崩溃", "性能", "界面", "隐藏", "提取", "压缩", "解压", "文件管理", "缩略图与图标", "图标", "文件操作", "缓存", "任务", "任务恢复", "归档恢复", "运行", "存储", "权限", "诊断", "其他")) { category = it; render() }, LinearLayout.LayoutParams(0, dp(44), 1f))
         root.addView(filters)
         val taskFilters = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(12), 0, dp(12), dp(6)) }
         val taskTextFilters = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }

@@ -32,6 +32,19 @@ class DiagnosticFaultAnalyzerTest {
     }
 
     @Test
+    fun classifiesPasswordNetworkProviderAndUnsupportedFormatFailures() {
+        val password = DiagnosticFaultAnalyzer.analyze(java.util.zip.ZipException("invalid password"))
+        val timeout = DiagnosticFaultAnalyzer.analyze(java.net.SocketTimeoutException("read timed out"))
+        val provider = DiagnosticFaultAnalyzer.analyze(IllegalStateException("DeadObjectException: provider died"))
+        val unsupported = DiagnosticFaultAnalyzer.analyze(IllegalArgumentException("unsupported codec"))
+
+        assertEquals("密码或加密校验失败", password.faultClass)
+        assertEquals("网络或提供方响应超时", timeout.faultClass)
+        assertEquals("文件提供方或存储连接中断", provider.faultClass)
+        assertEquals("格式或编解码器不受支持", unsupported.faultClass)
+    }
+
+    @Test
     fun rootCauseCandidateIsSanitizedBeforeReturningAnalysis() {
         val result = DiagnosticFaultAnalyzer.analyze(
             java.io.IOException("failed for /storage/emulated/0/Download/private-report.zip")
