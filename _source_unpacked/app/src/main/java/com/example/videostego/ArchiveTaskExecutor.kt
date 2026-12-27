@@ -460,12 +460,6 @@ internal object ArchiveTaskExecutor {
                     val destination = outputFile(targetPath)
                     val selected = input.getStringArray(PersistentFileTaskWorker.KEY_SELECTED_NAMES)?.toSet()
                     report(0, "正在检查归档并准备解压")
-                    val zipTotalBytes = if (operation == PersistentFileTaskWorker.OP_ARCHIVE_EXTRACT_ZIP) {
-                        Zip4jArchiveReader.list(source, input.getString(PersistentFileTaskWorker.KEY_ZIP_CHARSET) ?: "AUTO")
-                            .asSequence().filter { !it.directory }
-                            .filter { selected == null || ZipSelectionPolicy.isSelected(it.name, false, selected) }
-                            .sumOf { it.size.coerceAtLeast(0L) }
-                    } else 0L
                     report(0, "正在解压")
                     // Each format engine owns a private staging directory and publishes only
                     // after a successful extraction. The executor must never recursively delete
@@ -485,7 +479,7 @@ internal object ArchiveTaskExecutor {
                         onStageProgress = { done, total -> report(0, "读取归档源文件", done, total ?: 0L) },
                         onProgress = { countOrPercent, bytes, name ->
                             if (operation == PersistentFileTaskWorker.OP_ARCHIVE_EXTRACT_ZIP) {
-                                report(countOrPercent, "正在解压：$name", bytes, zipTotalBytes)
+                                // The ZIP reader already computes the selected total from its open headers.\n                                // Do not reopen and enumerate the central directory just for UI totals.\n                                report(countOrPercent, "正在解压：$name", bytes, 0L)
                             } else {
                                 // 7Z/RAR/TAR expose sequentially consumed bytes but do not
                                 // provide a trustworthy pre-scan total. Keep the bar indeterminate
