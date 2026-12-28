@@ -43,6 +43,11 @@ jobs:
           set -euo pipefail
           python3 .github/benchmarks/fix-native-library-detection.py
 
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
       - name: Download and verify Gradle 9.6.1
         shell: bash
         run: |
@@ -60,11 +65,6 @@ jobs:
           grep -Fq 'gradle-9.6.1-bin.zip' gradle/wrapper/gradle-wrapper.properties
           /tmp/gradle-9.6.1/bin/gradle wrapper --gradle-version 9.6.1 --distribution-type bin
           test -s gradle/wrapper/gradle-wrapper.jar
-
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '21'
 
       - uses: gradle/actions/setup-gradle@v4
         with:
@@ -792,22 +792,6 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-      - name: Inspect PDF and crypto dependencies
-        shell: bash
-        run: |
-          echo '===== PROJECT BUILD FILES ====='
-          find . -maxdepth 5 -type f \( -name 'build.gradle' -o -name 'build.gradle.kts' -o -name 'libs.versions.toml' -o -name '*proguard*.pro' \) | sort
-          echo '===== APP BUILD CONFIG ====='
-          for f in app/build.gradle app/build.gradle.kts app/proguard-rules.pro; do
-            if [[ -f "$f" ]]; then echo "----- $f -----"; sed -n '1,260p' "$f"; fi
-          done
-          echo '===== BCPROV DEPENDENCY ====='
-          ./gradlew :app:dependencyInsight --dependency bcprov --configuration releaseRuntimeClasspath --no-daemon || true
-          echo '===== BCPKIX DEPENDENCY ====='
-          ./gradlew :app:dependencyInsight --dependency bcpkix --configuration releaseRuntimeClasspath --no-daemon || true
-          echo '===== PDFBOX DEPENDENCY ====='
-          ./gradlew :app:dependencyInsight --dependency pdfbox --configuration releaseRuntimeClasspath --no-daemon || true
-
       - name: Install archive interoperability tools
         shell: bash
         run: |
@@ -823,13 +807,30 @@ jobs:
           command -v xz
           command -v 7zz || command -v 7z
 
-      - name: Run archive engine unit tests
+      - name: Ensure debug.keystore exists
         shell: bash
+        run: |
+          if [[ ! -f debug.keystore ]]; then
+            keytool -genkeypair -v -keystore debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+          fi
+
+      - name: Run archive tests and build all APKs in one Gradle session
         env:
           GRADLE_OPTS: -Xmx4096m -Dfile.encoding=UTF-8
+        shell: bash
         run: |
+          set -euo pipefail
           chmod +x ./gradlew
-          ./gradlew :app:testDebugUnitTest --stacktrace --no-daemon
+          ./gradlew \
+            :app:testDebugUnitTest \
+            :app:assembleDebugAndroidTest \
+            :app:assembleDebug \
+            :app:assembleRelease \
+            -Pandroid.injected.signing.store.file="$PWD/debug.keystore" \
+            -Pandroid.injected.signing.store.password="android" \
+            -Pandroid.injected.signing.key.alias="androiddebugkey" \
+            -Pandroid.injected.signing.key.password="android" \
+            --build-cache --stacktrace
 
       - name: Upload archive test reports
         if: always()
@@ -841,11 +842,6 @@ jobs:
             app/build/reports/tests/testDebugUnitTest/**
           if-no-files-found: warn
 
-      - name: Compile ARM64 on-device instrumentation test APK
-        env:
-          GRADLE_OPTS: -Xmx4096m -Dfile.encoding=UTF-8
-        run: chmod +x ./gradlew && ./gradlew :app:assembleDebugAndroidTest --stacktrace --no-daemon
-
       - name: Upload ARM64 on-device test APK
         uses: actions/upload-artifact@v4
         with:
@@ -853,30 +849,6 @@ jobs:
           path: app/build/outputs/apk/androidTest/debug/*.apk
           if-no-files-found: error
           retention-days: 14
-
-      - name: Build Debug APK
-        env:
-          GRADLE_OPTS: -Xmx4096m -Dfile.encoding=UTF-8
-        run: chmod +x ./gradlew && ./gradlew assembleDebug --stacktrace --no-daemon
-
-      - name: Ensure debug.keystore exists
-        shell: bash
-        run: |
-          if [[ ! -f debug.keystore ]]; then
-            keytool -genkeypair -v -keystore debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
-          fi
-
-      - name: Build Fast Release APK (R8 optimized, signed with debug.keystore)
-        env:
-          GRADLE_OPTS: -Xmx4096m -Dfile.encoding=UTF-8
-        shell: bash
-        run: |
-          ./gradlew assembleRelease \
-            -Pandroid.injected.signing.store.file="$PWD/debug.keystore" \
-            -Pandroid.injected.signing.store.password="android" \
-            -Pandroid.injected.signing.key.alias="androiddebugkey" \
-            -Pandroid.injected.signing.key.password="android" \
-            --stacktrace --no-daemon
 
       - name: Upload Debug APK
         uses: actions/upload-artifact@v4
