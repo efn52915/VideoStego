@@ -24,7 +24,7 @@ s = stream_path.read_text(encoding="utf-8")
 # Remove every prior ownership wrapper before rebuilding the declaration boundary.
 # The workflow starts from the latest source ZIP, so this must also handle reruns.
 encoded_marker = "/** Owns a codec output buffer until it has been written or discarded. */"
-class_doc_marker = "/**\\n * Bounded parallel encoder"
+class_doc_marker = "/**\n * Bounded parallel encoder"
 while encoded_marker in s:
     start = s.index(encoded_marker)
     end = s.index(class_doc_marker, start)
