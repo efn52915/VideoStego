@@ -339,6 +339,7 @@ jobs:
           import androidx.test.ext.junit.runners.AndroidJUnit4
           import androidx.test.platform.app.InstrumentationRegistry
           import java.io.File
+          import org.apache.commons.compress.archivers.sevenz.SevenZMethod
           import org.junit.Assert.assertArrayEquals
           import org.junit.Assert.assertTrue
           import org.junit.Assume.assumeTrue
@@ -367,6 +368,34 @@ jobs:
                           context, archive, destination, source.length(), 1, 2,
                           { false }, { _, _, _ -> }
                       )
+                      assertArrayEquals(payload, File(destination, source.name).readBytes())
+                  } finally {
+                      root.deleteRecursively()
+                  }
+              }
+
+              @Test
+              fun archiveCreatorSelectsNativeEngineInsteadOfSilentSingleThreadFallback() {
+                  val context = InstrumentationRegistry.getInstrumentation().targetContext
+                  assumeTrue("This native creator test requires an ARM64 Android device", Build.SUPPORTED_ABIS.contains("arm64-v8a"))
+                  assertTrue("APK must contain libvideostego_7zip.so", NativeSevenZipBridge.isAvailable(context))
+                  val root = File(context.cacheDir, "native-7zip-creator-" + System.nanoTime()).apply { mkdirs() }
+                  try {
+                      val payload = ByteArray(2 * 1024 * 1024) { index -> ((index * 73 + index / 29 + (index ushr 5)) and 0xff).toByte() }
+                      val source = File(root, "creator-smoke.bin").apply { writeBytes(payload) }
+                      val archive = File(root, "creator-smoke.7z")
+                      val result = SevenZipArchiveCreator.create(
+                          listOf(source), archive, null, null,
+                          bufferSize = 1024 * 1024,
+                          contentCompression = SevenZMethod.LZMA2,
+                          codecThreads = 2,
+                          solidMode = false,
+                          compressionLevel = 1,
+                          context = context
+                      )
+                      assertTrue("Archive creator silently fell back instead of using the native engine: ${result.engine}", result.engine.startsWith("7zip"))
+                      val destination = File(root, "creator-extracted")
+                      SevenZipArchiveExtractor.extract(archive, destination, null, context = context)
                       assertArrayEquals(payload, File(destination, source.name).readBytes())
                   } finally {
                       root.deleteRecursively()
@@ -600,10 +629,9 @@ jobs:
                   val invalidName = sources.firstOrNull { it.name.isBlank() || it.name == "." || it.name == ".." || it.name.contains('\\\\') }
                   if (invalidName != null) return "源文件名不符合原生路径要求：${invalidName.name}"
                   if (Build.SUPPORTED_ABIS.none { it == "arm64-v8a" }) return "设备不支持ARM64运行环境"
-                  val libraryPath = context.applicationInfo.nativeLibraryDir
-                  val library = libraryPath?.let { File(it, "libvideostego_7zip.so") }
-                  if (library?.isFile != true) return "ARM64原生库文件缺失：${library?.absolutePath ?: libraryPath ?: "nativeLibraryDir为空"}"
-                  if (!NativeSevenZipBridge.isAvailable(context)) return "原生7-Zip桥接检查未通过"
+                  // isAvailable checks both nativeLibraryDir and an uncompressed ARM64 library embedded in the APK.
+                  // Do not reject APK-loaded JNI libraries merely because nativeLibraryDir is empty.
+                  if (!NativeSevenZipBridge.isAvailable(context)) return "APK或系统目录中未找到可用的ARM64原生7-Zip库：libvideostego_7zip.so"
                   val parent = runCatching { sources.first().canonicalFile.parentFile }.getOrNull()
                       ?: return "无法解析源文件所在目录"
                   for (source in sources) {
