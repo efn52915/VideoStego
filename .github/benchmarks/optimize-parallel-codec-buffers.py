@@ -262,7 +262,7 @@ if "fun cancelledCodecThatReturnsLateClearsItsOrphanedOutputBuffer()" not in s:
             encodeMember = {
                 started.countDown()
                 try {
-                    CountDownLatch(1).await()
+                    CountDownLatch(1).await(5, TimeUnit.SECONDS)
                 } catch (_: InterruptedException) {
                     Thread.currentThread().interrupt()
                 }
