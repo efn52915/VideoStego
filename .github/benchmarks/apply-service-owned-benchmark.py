@@ -59,7 +59,7 @@ new_start='''    private fun start(activity: Activity, sizeBytes: Long) {
                 when (runtime.getString("status", "starting")) {
                     "starting", "running", "cancelling" -> {
                         dialog.setMessage(runtime.getString("message", "正在准备测速…") ?: "正在准备测速…")
-                        if (runtime.getString("status") == "cancelling") {
+                        if (runtime.getString("status", "starting") == "cancelling") {
                             dialog.getButton(ProgressDialog.BUTTON_NEGATIVE).isEnabled = false
                         }
                         handler.postDelayed(this, 500L)
