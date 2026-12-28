@@ -754,6 +754,35 @@ jobs:
             git push origin HEAD:main
           fi
 
+      - name: Make benchmark service own execution and cancellation
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 .github/benchmarks/apply-service-owned-benchmark.py
+          ZIP_FILE="$(find . -maxdepth 1 -type f -name '*.zip' -print -quit)"
+          test -n "$ZIP_FILE"
+          python3 - <<'PY'
+          from pathlib import Path
+          import os, zipfile
+          source_zip = next(Path(".").glob("*.zip"))
+          temp = source_zip.with_suffix(".zip.tmp")
+          with zipfile.ZipFile(temp, "w", zipfile.ZIP_DEFLATED) as archive:
+              for item in Path(".").rglob("*"):
+                  if item.is_file() and item not in (source_zip, temp) and ".git" not in item.parts and ".github" not in item.parts:
+                      archive.write(item, item.relative_to("."))
+          os.replace(temp, source_zip)
+          with zipfile.ZipFile(source_zip) as archive:
+              bad = archive.testzip()
+              if bad: raise SystemExit(f"Source ZIP integrity failure: {bad}")
+          PY
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add "$ZIP_FILE"
+          if ! git diff --cached --quiet; then
+            git commit -m "Move archive benchmark worker into foreground service [skip ci]"
+            git push origin HEAD:main
+          fi
+
       - name: Upload current complete source ZIP for next-stage review
         uses: actions/upload-artifact@v4
         with:

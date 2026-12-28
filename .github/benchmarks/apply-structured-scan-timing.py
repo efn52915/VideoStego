@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Give ZIP/7Z/TAR creators an explicit scan-duration callback and wire it to benchmark samples."""
+"""Give ZIP/7Z/TAR creators explicit scan-duration callbacks and wire them to benchmark samples."""
 from pathlib import Path
 import os, zipfile
 
@@ -11,6 +11,17 @@ def replace(path, old, new, label):
     if old not in s:
         raise SystemExit(f"{label}: expected source anchor not found in {path}")
     p.write_text(s.replace(old, new, 1), encoding="utf-8")
+
+def replace_variant(path, variants, new, label):
+    p = Path(path)
+    s = p.read_text(encoding="utf-8")
+    if new in s:
+        return
+    for old in variants:
+        if old in s:
+            p.write_text(s.replace(old, new, 1), encoding="utf-8")
+            return
+    raise SystemExit(f"{label}: expected source anchor not found in {path}")
 
 p="app/src/main/java/com/example/videostego/archive/Zip4jArchiveCreator.kt"
 replace(p,
@@ -45,24 +56,33 @@ replace(p,
         // Choose the transfer size after directory enumeration''', "ZIP scan finish")
 
 p="app/src/main/java/com/example/videostego/archive/SevenZipArchiveCreator.kt"
-replace(p,
-'''        context: Context? = null,
-        onProgress: (String, Long, Long, String) -> Unit = { _, _, _, _ -> }
-    ): Result = try {
-        createInternal(context, sources, output, password, splitSizeBytes, bufferSize, contentCompression, codecThreads, solidMode, compressionLevel, isCancelled, onProgress)''',
-'''        context: Context? = null,
+new_public='''        context: Context? = null,
         onScanTiming: ((Long) -> Unit)? = null,
         onProgress: (String, Long, Long, String) -> Unit = { _, _, _, _ -> }
     ): Result = try {
-        createInternal(context, sources, output, password, splitSizeBytes, bufferSize, contentCompression, codecThreads, solidMode, compressionLevel, isCancelled, onScanTiming, onProgress)''', "7Z public callback")
-replace(p,
-'''        isCancelled: () -> Boolean,
-        onProgress: (String, Long, Long, String) -> Unit
-    ): Result {''',
-'''        isCancelled: () -> Boolean,
+        createInternal(context, sources, output, password, splitSizeBytes, bufferSize, contentCompression, codecThreads, solidMode, compressionLevel, isCancelled, onScanTiming, onProgress)'''
+old_public_clean='''        context: Context? = null,
+        onProgress: (String, Long, Long, String) -> Unit = { _, _, _, _ -> }
+    ): Result = try {
+        createInternal(context, sources, output, password, splitSizeBytes, bufferSize, contentCompression, codecThreads, solidMode, compressionLevel, isCancelled, onProgress)'''
+old_public_previous='''        context: Context? = null,
+        onProgress: (String, Long, Long, String) -> Unit = { _, _, _, _ -> },
+        onScanTiming: ((Long) -> Unit)? = null
+    ): Result = try {
+        createInternal(context, sources, output, password, splitSizeBytes, bufferSize, contentCompression, codecThreads, solidMode, compressionLevel, isCancelled, onProgress, onScanTiming)'''
+replace_variant(p,[old_public_previous,old_public_clean],new_public,"7Z public callback order")
+new_internal='''        isCancelled: () -> Boolean,
         onScanTiming: ((Long) -> Unit)?,
         onProgress: (String, Long, Long, String) -> Unit
-    ): Result {''', "7Z internal callback")
+    ): Result {'''
+old_internal_clean='''        isCancelled: () -> Boolean,
+        onProgress: (String, Long, Long, String) -> Unit
+    ): Result {'''
+old_internal_previous='''        isCancelled: () -> Boolean,
+        onProgress: (String, Long, Long, String) -> Unit,
+        onScanTiming: ((Long) -> Unit)?
+    ): Result {'''
+replace_variant(p,[old_internal_previous,old_internal_clean],new_internal,"7Z internal callback order")
 replace(p,
 '''        onProgress("正在扫描待压缩项目", 0L, 0L, "正在枚举目录与文件")
         val entries = collect(sources, output, partial, isCancelled, onProgress)
@@ -74,14 +94,18 @@ replace(p,
         onProgress("扫描完成，准备压缩", 0L, 0L, output.name)''', "7Z scan timing")
 
 p="app/src/main/java/com/example/videostego/archive/TarArchiveCreator.kt"
-replace(p,
-'''        bufferSize: Int = 8 * 1024 * 1024,
-        onProgress: (processedBytes: Long, totalBytes: Long, entryName: String) -> Unit = { _, _, _ -> }
-    ): Result {''',
-'''        bufferSize: Int = 8 * 1024 * 1024,
+new_tar='''        bufferSize: Int = 8 * 1024 * 1024,
         onScanTiming: ((Long) -> Unit)? = null,
         onProgress: (processedBytes: Long, totalBytes: Long, entryName: String) -> Unit = { _, _, _ -> }
-    ): Result {''', "TAR public callback")
+    ): Result {'''
+old_tar_clean='''        bufferSize: Int = 8 * 1024 * 1024,
+        onProgress: (processedBytes: Long, totalBytes: Long, entryName: String) -> Unit = { _, _, _ -> }
+    ): Result {'''
+old_tar_previous='''        bufferSize: Int = 8 * 1024 * 1024,
+        onProgress: (processedBytes: Long, totalBytes: Long, entryName: String) -> Unit = { _, _, _ -> },
+        onScanTiming: ((Long) -> Unit)? = null
+    ): Result {'''
+replace_variant(p,[old_tar_previous,old_tar_clean],new_tar,"TAR callback order")
 replace(p,
 '''        val partial = File(parent, ".${output.name}.${UUID.randomUUID()}.partial")
         onProgress(0L, 0L, "正在扫描压缩条目")
@@ -127,7 +151,7 @@ replace(p,
 replace(p,
 '''{ runSources, archive, stage -> TarArchiveCreator.create(runSources, archive, format, bufferSize = archiveBufferBytes, onProgress = { _, _, entry -> stage(entry) }) },''',
 '''{ runSources, archive, stage, onScan -> TarArchiveCreator.create(runSources, archive, format, bufferSize = archiveBufferBytes, onProgress = { _, _, entry -> stage(entry) }, onScanTiming = onScan) },''', "benchmark TAR callback")
-p=Path("app/src/main/java/com/example/videostego/archive/ArchiveSpeedBenchmark.kt")
+p=Path(p)
 s=p.read_text(encoding="utf-8").replace('"未单独暴露，计入创建"', '"未测得独立扫描耗时"')
 p.write_text(s, encoding="utf-8")
 
