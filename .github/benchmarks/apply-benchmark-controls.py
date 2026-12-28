@@ -251,6 +251,23 @@ if old_chunk in codec_text:
 elif new_chunk not in codec_text:
     raise SystemExit("Parallel codec chunk-size anchor missing; refusing to change an unknown configuration.")
 
+
+replace_once(
+    "    private val cancelRequestedAtMs = AtomicLong(0L)\n\n    fun cancelFromNotification() {\n        cancelRequestedAtMs.compareAndSet(0L, System.currentTimeMillis())\n        activeCancellation.get()?.set(true)\n    }",
+    "    private val cancelRequestedAtMs = AtomicLong(0L)\n    private val activeWorkerThread = AtomicReference<Thread?>(null)\n\n    fun cancelFromNotification() {\n        cancelRequestedAtMs.compareAndSet(0L, System.currentTimeMillis())\n        activeCancellation.get()?.set(true)\n        activeWorkerThread.get()?.interrupt()\n    }",
+    "interrupt the active benchmark when notification cancel is pressed"
+)
+replace_once(
+    "            }\n            if (cancelled.get()) {\n                val cleanupState = when (lastCleanupSucceeded) {",
+    "            }\n            activeWorkerThread.compareAndSet(Thread.currentThread(), null)\n            activeCancellation.compareAndSet(cancelled, null)\n            if (cancelled.get()) {\n                val cleanupState = when (lastCleanupSucceeded) {",
+    "release active worker and cancellation state"
+)
+replace_once(
+    "        workerThread.set(worker)\n        worker.start()",
+    "        workerThread.set(worker)\n        activeWorkerThread.set(worker)\n        worker.start()",
+    "publish worker thread for notification cancellation"
+)
+
 benchmark.write_text(s, encoding="utf-8")
 
 source_zips = [p for p in Path(".").glob("*.zip") if not p.name.endswith(".tmp.zip")]
