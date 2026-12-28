@@ -641,7 +641,7 @@ jobs:
           if native_used_index is None:
               raise SystemExit("7Z nativeUsed declaration missing.")
           c_lines.insert(native_used_index + 1, "            var nativeFallbackReason: String? = nativeEligibilityFailure")
-          c = "\\n".join(c_lines) + "\\n"
+          c = "\n".join(c_lines) + "\n"
           scan7 = "        val entries = collect(sources, output, partial, isCancelled, onProgress)"
           if scan7 in c and "扫描完成，准备压缩" not in c:
               c = c.replace(scan7, scan7 + '\n        onProgress("扫描完成，准备压缩", 0L, 0L, output.name)', 1)
