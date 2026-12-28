@@ -142,7 +142,7 @@ checksum_inputs = sorted(
     and ".github" not in item.parts
 )
 checksum_file.write_text(
-    "".join(f"{hashlib.sha256(item.read_bytes()).hexdigest()}  ./{item.as_posix()}\\n" for item in checksum_inputs),
+    "".join(f"{hashlib.sha256(item.read_bytes()).hexdigest()}  ./{item.as_posix()}\n" for item in checksum_inputs),
     encoding="utf-8"
 )
 with zipfile.ZipFile(temp, "w", zipfile.ZIP_DEFLATED) as archive:
