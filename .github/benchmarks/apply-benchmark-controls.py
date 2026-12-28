@@ -241,6 +241,16 @@ replace_once(
     "RAR fixture size and content verification"
 )
 
+
+codec = Path("app/src/main/java/com/example/videostego/archive/ParallelMemberCompressorOutputStream.kt")
+codec_text = codec.read_text(encoding="utf-8")
+old_chunk = "const val DEFAULT_CHUNK_BYTES = 1024 * 1024"
+new_chunk = "const val DEFAULT_CHUNK_BYTES = 2 * 1024 * 1024"
+if old_chunk in codec_text:
+    codec.write_text(codec_text.replace(old_chunk, new_chunk, 1), encoding="utf-8")
+elif new_chunk not in codec_text:
+    raise SystemExit("Parallel codec chunk-size anchor missing; refusing to change an unknown configuration.")
+
 benchmark.write_text(s, encoding="utf-8")
 
 source_zips = [p for p in Path(".").glob("*.zip") if not p.name.endswith(".tmp.zip")]
