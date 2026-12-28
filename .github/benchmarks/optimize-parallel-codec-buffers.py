@@ -5,7 +5,9 @@ from pathlib import Path
 stream_path = Path("app/src/main/java/com/example/videostego/archive/ParallelMemberCompressorOutputStream.kt")
 codec_path = Path("app/src/main/java/com/example/videostego/archive/ParallelArchiveCodecStreams.kt")
 test_path = Path("app/src/test/java/com/example/videostego/archive/ParallelMemberCompressorOutputStreamTest.kt")
-for path in (stream_path, codec_path, test_path):
+benchmark_path = Path("app/src/main/java/com/example/videostego/archive/ArchiveSpeedBenchmark.kt")
+settings_path = Path("app/src/main/java/com/example/videostego/ui/fm/ZArchiverSettingsDialog.kt")
+for path in (stream_path, codec_path, test_path, benchmark_path, settings_path):
     if not path.is_file():
         raise SystemExit(f"Required archive optimization source is missing: {path}")
 
@@ -51,6 +53,24 @@ s = s.replace("private val encodeMember: (ByteArray) -> ByteArray", "private val
 s = s.replace("ArrayDeque<Future<ByteArray>>(workerCount)", "ArrayDeque<Future<EncodedMember>>(workerCount)")
 s = s.replace("executor.submit<ByteArray>", "executor.submit<EncodedMember>")
 s = s.replace(
+    """                try:
+                    encodeMember(input)
+                } finally {
+                    input.fill(0)
+                }""",
+    """                try:
+                    val encoded = encodeMember(input)
+                    // Some codecs may finish after Future.cancel(true); clear output before discarding it.
+                    if (Thread.currentThread().isInterrupted) {
+                        encoded.clear()
+                        throw InterruptedException("归档并行编码任务已取消")
+                    }
+                    encoded
+                } finally {
+                    input.fill(0)
+                }"""
+)
+s = s.replace(
     "target.write(encoded)\n        } finally {\n            encoded.fill(0)\n        }",
     "target.write(encoded.bytes, 0, encoded.length)\n        } finally {\n            encoded.clear()\n        }"
 )
@@ -67,6 +87,7 @@ stream_path.write_text(s, encoding="utf-8")
 # when the workflow is rerun against a source ZIP that already contains this change.
 codec = """package com.example.videostego.archive
 
+import com.example.videostego.core.DevicePerformanceProfile
 import java.io.ByteArrayOutputStream
 import java.io.OutputStream
 import org.apache.commons.compress.compressors.bzip2.BZip2CompressorOutputStream
@@ -78,7 +99,7 @@ internal object ParallelArchiveCodecStreams {
     private const val MIN_PARALLEL_HEAP_BYTES = 256L * 1024L * 1024L
 
     fun bzip2(target: OutputStream, isCancelled: () -> Boolean): OutputStream {
-        val workers = workerCount()
+        val workers = workerCount(requestedThreads = DevicePerformanceProfile.cryptoThreads())
         if (workers == 1) return BZip2CompressorOutputStream(target, 1)
         return ParallelMemberCompressorOutputStream(
             target = target,
@@ -148,8 +169,13 @@ internal object ParallelArchiveCodecStreams {
      */
     fun workerCount(
         availableProcessors: Int = Runtime.getRuntime().availableProcessors(),
-        maxHeapBytes: Long = Runtime.getRuntime().maxMemory()
-    ): Int = if (availableProcessors >= 2 && maxHeapBytes >= MIN_PARALLEL_HEAP_BYTES) MAX_WORKERS else 1
+        maxHeapBytes: Long = Runtime.getRuntime().maxMemory(),
+        requestedThreads: Int = MAX_WORKERS
+    ): Int = if (
+        requestedThreads >= 2 &&
+        availableProcessors >= 2 &&
+        maxHeapBytes >= MIN_PARALLEL_HEAP_BYTES
+    ) minOf(requestedThreads, MAX_WORKERS) else 1
 
     private fun checkActive(isCancelled: () -> Boolean, codec: String) {
         if (isCancelled() || Thread.currentThread().isInterrupted) {
@@ -198,4 +224,68 @@ if "fun encodedMemberWritesOnlyItsValidBytesAndClearsTransferredBuffer()" not in
         "encoded member ownership regression test"
     )
 test_path.write_text(s, encoding="utf-8")
-print("Applied canonical bounded zero-copy ownership for BZIP2/XZ encoded member buffers.")
+if "fun cancelledCodecThatReturnsLateClearsItsOrphanedOutputBuffer()" not in s:
+    s = replace_once(
+        s,
+        """    @Test
+    fun workerLimitUsesAtMostTwoCoresAndDoesNotInventParallelismOnSingleCore() {""",
+        """    @Test
+    fun cancelledCodecThatReturnsLateClearsItsOrphanedOutputBuffer() {
+        val started = CountDownLatch(1)
+        val returned = CountDownLatch(1)
+        val backing = ByteArray(32) { 7 }
+        val active = AtomicBoolean(true)
+        val stream = ParallelMemberCompressorOutputStream(
+            target = ByteArrayOutputStream(),
+            chunkSizeBytes = 256 * 1024,
+            parallelism = 1,
+            checkActive = { if (!active.get()) throw InterruptedException("cancelled") },
+            encodeMember = {
+                started.countDown()
+                try {
+                    CountDownLatch(1).await()
+                } catch (_: InterruptedException) {
+                    Thread.currentThread().interrupt()
+                }
+                returned.countDown()
+                EncodedMember(backing, backing.size)
+            }
+        )
+        stream.write(ByteArray(256 * 1024) { 1 })
+        assertTrue(started.await(5, TimeUnit.SECONDS))
+        active.set(false)
+        stream.close()
+        assertTrue(returned.await(5, TimeUnit.SECONDS))
+        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(2)
+        while (backing.any { it.toInt() != 0 } && System.nanoTime() < deadline) Thread.yield()
+        assertArrayEquals(ByteArray(backing.size), backing)
+    }
+
+    @Test
+    fun workerLimitHonorsConfiguredThreadsAndDeviceCaps() {
+        assertEquals(1, ParallelArchiveCodecStreams.workerCount(8, 1024L * 1024L * 1024L, 1))
+        assertEquals(1, ParallelArchiveCodecStreams.workerCount(1, 1024L * 1024L * 1024L, 4))
+        assertEquals(1, ParallelArchiveCodecStreams.workerCount(8, 128L * 1024L * 1024L, 4))
+        assertEquals(2, ParallelArchiveCodecStreams.workerCount(2, 512L * 1024L * 1024L, 2))
+        assertEquals(2, ParallelArchiveCodecStreams.workerCount(8, 1024L * 1024L * 1024L, 4))
+    }
+
+    @Test
+    fun workerLimitUsesAtMostTwoCoresAndDoesNotInventParallelismOnSingleCore() {""",
+        "late cancellation cleanup and configured worker policy tests"
+    )
+
+# Report the same effective worker count used by the actual codec, and explain its caps.
+benchmark = benchmark_path.read_text(encoding="utf-8")
+benchmark = benchmark.replace(
+    'ParallelArchiveCodecStreams.workerCount()',
+    'ParallelArchiveCodecStreams.workerCount(requestedThreads = DevicePerformanceProfile.cryptoThreads())'
+)
+benchmark_path.write_text(benchmark, encoding="utf-8")
+settings = settings_path.read_text(encoding="utf-8")
+settings = settings.replace(
+    '档位只调整 I/O 缓冲和 SGCM0004 加解密并行度，不改变隐藏文件格式、密钥派生参数或认证规则。',
+    '档位调整 I/O 缓冲和 SGCM0004 加解密并行度，不改变隐藏文件格式、密钥派生参数或认证规则。线程设置是加密/归档并行上限，实际线程数还受格式能力、CPU、内存和温控保护约束；BZ2/XZ 当前最多使用 2 个编码线程。'
+)
+settings_path.write_text(settings, encoding="utf-8")
+print("Applied bounded zero-copy codec buffers, device-aware thread limits, and cancellation cleanup.")
