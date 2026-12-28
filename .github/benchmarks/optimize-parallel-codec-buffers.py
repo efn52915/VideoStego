@@ -63,7 +63,7 @@ s = s.replace(
     """                try:
                     val encoded = encodeMember(input)
                     // Some codecs may finish after Future.cancel(true); clear output before discarding it.
-                    if (Thread.currentThread().isInterrupted) {
+                    if (aborted || Thread.currentThread().isInterrupted) {
                         encoded.clear()
                         throw InterruptedException("归档并行编码任务已取消")
                     }
