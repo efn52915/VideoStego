@@ -557,22 +557,22 @@ jobs:
               anchor = '    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />'
               if anchor not in m:
                   raise SystemExit("Manifest foreground permission anchor missing.")
-              m = m.replace(anchor, anchor + "\\n" + permission, 1)
+              m = m.replace(anchor, anchor + "\n" + permission, 1)
           service = '''        <service
               android:name=".ArchiveBenchmarkForegroundService"
               android:exported="false"
               android:foregroundServiceType="dataSync" />'''
           if "ArchiveBenchmarkForegroundService" not in m:
-              m = m.replace("</application>", service + "\\n    </application>", 1)
+              m = m.replace("</application>", service + "\n    </application>", 1)
           manifest.write_text(m, encoding="utf-8")
 
           runner = Path("app/src/main/java/com/example/videostego/archive/NativeSevenZipRunner.kt")
           r = runner.read_text(encoding="utf-8")
           if "fun eligibilityFailureReason(" not in r:
               if "import android.os.Build" not in r:
-                  r = r.replace("import android.content.Context\\n", "import android.content.Context\\nimport android.os.Build\\n", 1)
+                  r = r.replace("import android.content.Context\n", "import android.content.Context\nimport android.os.Build\n", 1)
               start = r.index("    fun canCreate(")
-              end = r.index("    @Throws(IOException::class, InterruptedException::class)\\n    fun create(", start)
+              end = r.index("    @Throws(IOException::class, InterruptedException::class)\n    fun create(", start)
               replacement = '''    fun eligibilityFailureReason(
                   context: Context,
                   sources: List<File>,
@@ -630,14 +630,14 @@ jobs:
               raise SystemExit("7Z fallback reason anchor missing.")
           scan7 = "        val entries = collect(sources, output, partial, isCancelled, onProgress)"
           if scan7 in c and "扫描完成，准备压缩" not in c:
-              c = c.replace(scan7, scan7 + '\\n        onProgress("扫描完成，准备压缩", 0L, 0L, output.name)', 1)
+              c = c.replace(scan7, scan7 + '\n        onProgress("扫描完成，准备压缩", 0L, 0L, output.name)', 1)
           creator.write_text(c, encoding="utf-8")
 
           tar = Path("app/src/main/java/com/example/videostego/archive/TarArchiveCreator.kt")
           t = tar.read_text(encoding="utf-8")
           scan_tar = "        val entries = collectEntries(sources, isCancelled, output, partial)"
           if scan_tar in t and "扫描完成，准备压缩" not in t:
-              t = t.replace(scan_tar, '        onProgress(0L, 0L, "正在扫描压缩条目")\\n' + scan_tar + '\\n        onProgress(0L, 0L, "扫描完成，准备压缩")', 1)
+              t = t.replace(scan_tar, '        onProgress(0L, 0L, "正在扫描压缩条目")\n' + scan_tar + '\n        onProgress(0L, 0L, "扫描完成，准备压缩")', 1)
           tar.write_text(t, encoding="utf-8")
 
           source_zip = next(Path(".").glob("*.zip"))
