@@ -8,6 +8,9 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.os.Build
 import android.os.Debug
+import android.content.Intent
+import android.view.WindowManager
+import androidx.core.content.ContextCompat
 import android.widget.Toast
 import java.io.File
 import java.security.MessageDigest
@@ -19,8 +22,8 @@ import java.util.concurrent.atomic.AtomicReference
 
 /** On-device archive benchmark for formats the app actually supports. */
 internal object ArchiveSpeedBenchmark {
-    private data class Sample(val createMs: Long?, val extractMs: Long, val size: Long, val engine: String? = null)
-    private data class Result(val name: String, val samples: List<Sample>, val peakPssKb: Long)
+    private data class Sample(val createMs: Long?, val extractMs: Long, val size: Long, val engine: String? = null, val verifyMs: Long = 0L, val scanMs: Long? = null, val round: Int = 0)
+    private data class Result(val name: String, val samples: List<Sample>, val peakPssKb: Long, val warmup: Sample? = null)
 
     private val rar4Fixture = "UmFyIRoHAM+QcwAADQAAAAAAAAAJl3QggCkABwAAAAcAAAACun0Zem4DYz0dMAkAIAAAAEZJTEUxLlRYVGZpbGUxDQo8d3QggCkABwAAAAcAAAAC48NfeHEDYz0dMAkAIAAAAEZJTEUyLlRYVGZpbGUyDQrEPXsAQAcA"
     private val rar5Fixture = "UmFyIRoHAQDz4YLrCwEFBwAGAQGAgIAATS800SUCAwuHAASHACC6fRl6gAAACU ZJTEUxLlRYVAoDAgDwWYPlessBZmlsZTENCqOo3u8lAgMLhwAEhwAg48NfeIAAAAlGSUxFMi5UWFQKAwIAd+2G5XrLAWZpbGUyDQodd1ZRAwUEAA==".replace(" ", "")
@@ -53,12 +56,28 @@ internal object ArchiveSpeedBenchmark {
 
     private fun start(activity: Activity, sizeBytes: Long) {
         val cancelled = AtomicBoolean(false)
+        activity.window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        try {
+            ContextCompat.startForegroundService(activity, Intent(activity, ArchiveBenchmarkForegroundService::class.java))
+        } catch (error: Exception) {
+            activity.window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            Toast.makeText(activity, "无法启动后台测速服务：${error.message ?: error.javaClass.simpleName}", Toast.LENGTH_LONG).show()
+            return
+        }
         val dialog = ProgressDialog(activity).apply {
             setTitle("归档速度测试"); setMessage("正在准备…")
             setProgressStyle(ProgressDialog.STYLE_SPINNER)
             setMessage("可取消；正在进行的单项操作结束后停止")
-            setCancelable(true); show()
-            setOnCancelListener { cancelled.set(true) }
+            setCancelable(false)
+            setCanceledOnTouchOutside(false)
+            setButton(ProgressDialog.BUTTON_NEGATIVE, "取消") { _, _ -> cancelled.set(true) }
+            show()
+            getButton(ProgressDialog.BUTTON_NEGATIVE).setOnClickListener {
+                if (cancelled.compareAndSet(false, true)) {
+                    setMessage("正在停止当前操作并清理临时文件…")
+                    getButton(ProgressDialog.BUTTON_NEGATIVE).isEnabled = false
+                }
+            }
         }
         Thread({
             val result = runCatching {
@@ -67,6 +86,8 @@ internal object ArchiveSpeedBenchmark {
                 }
             }
             activity.runOnUiThread {
+                activity.window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                activity.applicationContext.stopService(Intent(activity, ArchiveBenchmarkForegroundService::class.java))
                 if (activity.isFinishing) return@runOnUiThread
                 if (dialog.isShowing) dialog.dismiss()
                 if (cancelled.get()) {
@@ -112,6 +133,7 @@ internal object ArchiveSpeedBenchmark {
         cancelled: AtomicBoolean,
         update: (String) -> Unit
     ): String {
+        val overallStartedAt = System.nanoTime()
         require(sizeBytes in testSizes.first()..testSizes.last()) { "测试数据量超出允许范围（最高 4GB）" }
         fun checkCancelled() {
             if (cancelled.get()) throw InterruptedException("测试已取消")
@@ -125,6 +147,7 @@ internal object ArchiveSpeedBenchmark {
         val root = File(parent, "archive-speed-${System.nanoTime()}")
         check(root.mkdirs()) { "无法创建临时测试目录" }
         try {
+            val datasetStartedAt = System.nanoTime()
             val sources = (0 until 8).map { index ->
                 checkCancelled()
                 File(root, "speed-$index.bin").also { file ->
@@ -149,7 +172,10 @@ internal object ArchiveSpeedBenchmark {
                     }
                 }
             }
+            val datasetGenerationMs = ((System.nanoTime() - datasetStartedAt) / 1_000_000L).coerceAtLeast(1L)
+            val hashStartedAt = System.nanoTime()
             val hashes = sources.associate { it.name to sha256(it) }
+            val hashBaselineMs = ((System.nanoTime() - hashStartedAt) / 1_000_000L).coerceAtLeast(1L)
             val totalBytes = sources.sumOf { it.length() }
             val results = mutableListOf<Result>()
             val peakPss = AtomicLong(Debug.getPss())
@@ -178,7 +204,7 @@ internal object ArchiveSpeedBenchmark {
             fun measureRoundTrip(
                 name: String,
                 extension: String,
-                create: (File) -> Unit,
+                create: (File, (String) -> Unit) -> Unit,
                 extract: (File, File) -> Unit,
                 diagnostics: (() -> String)? = null
             ) {
@@ -186,12 +212,21 @@ internal object ArchiveSpeedBenchmark {
                 val formatPeakPss = AtomicLong(Debug.getPss())
                 activeFormatPeakPss.set(formatPeakPss)
                 val samples = mutableListOf<Sample>()
+                var warmupSample: Sample? = null
                 repeat(4) { round ->
                     checkCancelled()
                     archive.delete()
                     val label = if (round == 0) "预热" else "第${round}次"
                     update("$name：正在创建（$label）")
-                    val createMs = elapsed { create(archive) }
+                    var scanStartedAt = 0L
+                    var scanMs: Long? = null
+                    val scanStage: (String) -> Unit = { stage ->
+                        if (stage.contains("正在扫描") && scanStartedAt == 0L) scanStartedAt = System.nanoTime()
+                        if (scanStartedAt > 0L && (stage.contains("扫描完成") || stage.contains("打开压缩流"))) {
+                            scanMs = ((System.nanoTime() - scanStartedAt) / 1_000_000L).coerceAtLeast(1L)
+                        }
+                    }
+                    val createMs = elapsed { create(archive, scanStage) }
                     val engine = diagnostics?.invoke()
                     checkCancelled()
                     check(archive.isFile && archive.length() > 0L) { "$name 未生成归档" }
@@ -201,12 +236,13 @@ internal object ArchiveSpeedBenchmark {
                     update("$name：正在解压并校验（$label）")
                     val extractMs = elapsed { extract(archive, destination) }
                     checkCancelled()
-                    verifyOutput(destination)
+                    val verifyMs = elapsed { verifyOutput(destination) }
                     destination.deleteRecursively()
-                    if (round > 0) samples += Sample(createMs, extractMs, archiveSize, engine)
+                    val sample = Sample(createMs, extractMs, archiveSize, engine, verifyMs, scanMs, round)
+                    if (round == 0) warmupSample = sample else samples += sample
                 }
                 archive.delete()
-                results += Result(name, samples, formatPeakPss.get())
+                results += Result(name, samples, formatPeakPss.get(), warmupSample)
             }
 
             fun measureRar(name: String, encoded: String) {
@@ -217,35 +253,40 @@ internal object ArchiveSpeedBenchmark {
                 }
                 val expected = mapOf("FILE1.TXT" to "file1\r\n", "FILE2.TXT" to "file2\r\n")
                 val samples = mutableListOf<Sample>()
+                var warmupSample: Sample? = null
                 repeat(4) { round ->
                     checkCancelled()
                     val destination = File(root, "$name-out-$round")
                     destination.deleteRecursively()
                     update("$name：正在解压并校验（${if (round == 0) "预热" else "第${round}次"}）")
                     val time = elapsed { RarArchiveExtractor.extract(archive, destination, null) }
-                    expected.forEach { (filename, contents) ->
-                        check(File(destination, filename).readText() == contents) { "$name 文件校验失败：$filename" }
+                    val verifyMs = elapsed {
+                        expected.forEach { (filename, contents) ->
+                            check(File(destination, filename).readText() == contents) { "$name 文件校验失败：$filename" }
+                        }
+                        check(destination.listFiles()?.count { it.isFile } == expected.size) { "$name 文件数量不正确" }
                     }
-                    check(destination.listFiles()?.count { it.isFile } == expected.size) { "$name 文件数量不正确" }
                     destination.deleteRecursively()
-                    if (round > 0) samples += Sample(null, time, archive.length())
+                    val sample = Sample(null, time, archive.length(), verifyMs = verifyMs, round = round)
+                    if (round == 0) warmupSample = sample else samples += sample
                 }
                 archive.delete()
-                results += Result(name, samples, formatPeakPss.get())
+                results += Result(name, samples, formatPeakPss.get(), warmupSample)
             }
 
             try {
                 checkCancelled()
                 measureRoundTrip("ZIP", "zip",
-                    { archive -> Zip4jArchiveCreator.create(archive, sources, 1, null) },
+                    { archive, stage -> Zip4jArchiveCreator.create(archive, sources, 1, null, onProgress = { _, detail -> stage(detail) }) },
                     { archive, destination -> Zip4jArchiveReader.extract(archive, destination, null) },
                     diagnostics = { "Zip4j compressionLevel=1" })
                 var sevenZipEngine = "未记录"
                 measureRoundTrip("7Z", "7z",
-                    { archive ->
+                    { archive, stage ->
                         sevenZipEngine = SevenZipArchiveCreator.create(
                             sources, archive, null, null, codecThreads = 2,
-                            solidMode = false, compressionLevel = 1, context = context
+                            solidMode = false, compressionLevel = 1, context = context,
+                            onProgress = { phase, _, _, _ -> stage(phase) }
                         ).engine
                     },
                     { archive, destination ->
@@ -266,7 +307,7 @@ internal object ArchiveSpeedBenchmark {
                     Triple("TAR.XZ", "tar.xz", "tar.xz")
                 ).forEach { (name, extension, format) ->
                     measureRoundTrip(name, extension,
-                        { archive -> TarArchiveCreator.create(sources, archive, format) },
+                        { archive, stage -> TarArchiveCreator.create(sources, archive, format, onProgress = { _, _, entry -> stage(entry) }) },
                         { archive, destination -> TarArchiveExtractor.extract(archive, destination) },
                         diagnostics = {
                             when (format) {
@@ -290,6 +331,8 @@ internal object ArchiveSpeedBenchmark {
                 appendLine("设备：${Build.MANUFACTURER} ${Build.MODEL}；Android ${Build.VERSION.RELEASE}（API ${Build.VERSION.SDK_INT}）")
                 appendLine("测试数据：8 个文件，共 ${totalBytes / (1024 * 1024)} MiB；每种支持创建的格式预热 1 次、正式测试 3 次，取中位数")
                 appendLine("测试档位上限：4GB；开始前按源文件、归档文件和解压文件预估所需空间。")
+                appendLine("准备耗时：测试数据生成 ${datasetGenerationMs} ms；源文件 SHA-256 基准建立 ${hashBaselineMs} ms。")
+                appendLine("预热计入总测试耗时，但不混入正式成绩；扫描耗时是创建耗时中的独立子项，不重复累加。")
                 results.forEach { result ->
                     val extraction = result.samples.map { it.extractMs }.sorted()[1]
                     appendLine()
@@ -307,11 +350,25 @@ internal object ArchiveSpeedBenchmark {
                         appendLine("解压：${String.format(Locale.ROOT, "%.2f", measuredBytes * 1000.0 / extraction / 1048576.0)} MiB/s（${extraction} ms）")
                     }
                     appendLine("归档大小：${result.samples.map { it.size }.sorted()[1] / 1024} KiB")
+                    result.warmup?.let { warm ->
+                        appendLine("预热：扫描 ${warm.scanMs?.let { "$it ms" } ?: "未单独暴露，计入创建"}；创建 ${warm.createMs ?: 0L} ms；解压 ${warm.extractMs} ms；校验 ${warm.verifyMs} ms；归档 ${warm.size / 1024} KiB")
+                    }
+                    result.samples.forEach { sample ->
+                        val createRate = sample.createMs?.let { String.format(Locale.ROOT, "%.2f", totalBytes * 1000.0 / it / 1048576.0) } ?: "不适用"
+                        val extractRate = if (result.name.startsWith("RAR")) "小样本" else String.format(Locale.ROOT, "%.2f", totalBytes * 1000.0 / sample.extractMs / 1048576.0)
+                        appendLine("第${sample.round}次：扫描 ${sample.scanMs?.let { "$it ms" } ?: "未单独暴露，计入创建"}；创建 ${sample.createMs ?: 0L} ms（$createRate MiB/s）；解压 ${sample.extractMs} ms（$extractRate MiB/s）；校验 ${sample.verifyMs} ms；归档 ${sample.size / 1024} KiB")
+                    }
+                    if (!result.name.startsWith("RAR")) {
+                        if (result.samples.mapNotNull { it.createMs }.sorted()[1] > 0L && totalBytes * 1000.0 / result.samples.mapNotNull { it.createMs }.sorted()[1] / 1048576.0 < 20.0) appendLine("异常提示：创建速度低于 20 MiB/s，建议检查压缩参数、CPU负载和存储写入。")
+                        if (totalBytes * 1000.0 / extraction / 1048576.0 < 50.0) appendLine("异常提示：解压速度低于 50 MiB/s，建议检查解码线程、存储读取和温度。")
+                    }
+                    if (result.samples.any { it.scanMs == null }) appendLine("扫描诊断：该格式尚未提供独立扫描结束标记，扫描时间包含在创建耗时内。")
                     appendLine("该格式峰值内存采样：${result.peakPssKb} KiB")
                     result.samples.first().engine?.let { appendLine("实际执行参数：$it") }
                 }
                 appendLine()
                 appendLine("进程峰值内存采样：${peakPss.get()} KiB")
+                appendLine("总测试耗时（含预热、扫描、压缩、解压、校验和准备）：${((System.nanoTime() - overallStartedAt) / 1_000_000L)} ms")
                 appendLine("说明：温度、电量、可用空间和后台负载会影响结果。请在相近条件下重复测试比较。")
                 appendLine("RAR 当前仅支持解压，故只做 RAR4/RAR5 解压兼容性验证。")
             }.also { File(context.filesDir, "archive-speed-benchmark.txt").writeText(it) }
