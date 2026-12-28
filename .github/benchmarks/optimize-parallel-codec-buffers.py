@@ -113,7 +113,7 @@ internal object ParallelArchiveCodecStreams {
     }
 
     fun xz(target: OutputStream, isCancelled: () -> Boolean): OutputStream {
-        val workers = workerCount()
+        val workers = workerCount(requestedThreads = DevicePerformanceProfile.cryptoThreads())
         if (workers == 1) return XZCompressorOutputStream(target, 0)
         return ParallelMemberCompressorOutputStream(
             target = target,
