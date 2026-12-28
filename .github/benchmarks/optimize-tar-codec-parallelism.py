@@ -8,9 +8,10 @@ STREAM = ROOT / "app/src/main/java/com/example/videostego/archive/ParallelMember
 CODEC = ROOT / "app/src/main/java/com/example/videostego/archive/ParallelArchiveCodecStreams.kt"
 TAR_CREATE = ROOT / "app/src/main/java/com/example/videostego/archive/TarArchiveCreator.kt"
 BENCH = ROOT / "app/src/main/java/com/example/videostego/archive/ArchiveSpeedBenchmark.kt"
+TASK_EXECUTOR = ROOT / "app/src/main/java/com/example/videostego/ArchiveTaskExecutor.kt"
 CODEC_TEST = ROOT / "app/src/test/java/com/example/videostego/archive/ParallelArchiveCodecStreamsTest.kt"
 STREAM_TEST = ROOT / "app/src/test/java/com/example/videostego/archive/ParallelMemberCompressorOutputStreamTest.kt"
-for path in (STREAM, CODEC, TAR_CREATE, BENCH, CODEC_TEST, STREAM_TEST):
+for path in (STREAM, CODEC, TAR_CREATE, BENCH, TASK_EXECUTOR, CODEC_TEST, STREAM_TEST):
     if not path.is_file():
         raise SystemExit(f"Missing required archive source: {path}")
 
@@ -188,6 +189,17 @@ for old, new in replacements.items():
         raise SystemExit(f"Benchmark diagnostics anchor missing: {old}")
 BENCH.write_text(s, encoding="utf-8")
 
+# Keep task diagnostics aligned with the isolated native engine name and real codec limits.
+s = TASK_EXECUTOR.read_text(encoding="utf-8")
+s = s.replace('engine == "7zip-26.06-jni-mt"', 'engine.startsWith("7zip-26.06-jni-mt")')
+s = s.replace('"tar.gz" -> "codec=commons-compress-gzip; gzipLevel=1(best_speed)"',
+              '"tar.gz" -> "codec=commons-compress-gzip-members; gzipLevel=1(best_speed); parallelMembers=${ParallelArchiveCodecStreams.workerCount(requestedThreads = com.example.videostego.core.DevicePerformanceProfile.cryptoThreads(), maxWorkers = 3)}"')
+s = s.replace('"tar.bz2" -> "codec=commons-compress-bzip2; blockSize=1; parallelMembers=${ParallelArchiveCodecStreams.workerCount()}"',
+              '"tar.bz2" -> "codec=commons-compress-bzip2; blockSize=1; parallelMembers=${ParallelArchiveCodecStreams.workerCount(requestedThreads = com.example.videostego.core.DevicePerformanceProfile.cryptoThreads(), maxWorkers = 3)}"')
+s = s.replace('"tar.xz" -> "codec=commons-compress-xz; xzPreset=0; parallelMembers=${ParallelArchiveCodecStreams.workerCount()}"',
+              '"tar.xz" -> "codec=commons-compress-xz; xzPreset=0; parallelMembers=${ParallelArchiveCodecStreams.workerCount(requestedThreads = com.example.videostego.core.DevicePerformanceProfile.cryptoThreads(), maxWorkers = 3)}"')
+TASK_EXECUTOR.write_text(s, encoding="utf-8")
+
 s = CODEC_TEST.read_text(encoding="utf-8")
 if "import org.apache.commons.compress.compressors.gzip.GzipCompressorInputStream" not in s:
     s = s.replace(
@@ -241,7 +253,7 @@ report.write_text("""# 第二阶段归档性能整合记录（2026-12-28）
 - TAR.BZ2：保留 BZIP2 block size 1 和 2 MiB 分块，最大并行编码线程提高到 3。
 - TAR.XZ：保留 XZ preset 0 和 2 MiB 分块，最大并行编码线程提高到 3。
 - 三种格式均受应用性能线程设置、CPU 核心数和堆内存保护约束；低内存/单核环境仍走单线程。
-- 测速诊断同步显示实际线程数、压缩等级/算法和成员分块大小。
+- 测速诊断同步显示实际线程数、压缩等级/算法和成员分块大小；任务记录修正为识别隔离进程原生 7-Zip 的真实引擎名称。
 - 新增 GZIP 多成员兼容测试（JDK 与 Commons Compress 读取器），并扩大 BZIP2/XZ 多成员往返测试数据。
 
 ## 保留范围
@@ -263,7 +275,7 @@ if checksums.is_file():
         if target.is_file():
             updated.append(f"{hashlib.sha256(target.read_bytes()).hexdigest()}  {shown_path}")
             seen.add(rel)
-    for target in (STREAM, CODEC, TAR_CREATE, BENCH, CODEC_TEST, STREAM_TEST, report):
+    for target in (STREAM, CODEC, TAR_CREATE, BENCH, TASK_EXECUTOR, CODEC_TEST, STREAM_TEST, report):
         rel = target.as_posix()
         if rel not in seen:
             updated.append(f"{hashlib.sha256(target.read_bytes()).hexdigest()}  ./{rel}")
