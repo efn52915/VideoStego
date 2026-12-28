@@ -52,6 +52,8 @@ s = imports + "\n\n" + encoded_member + class_doc + class_marker + s[class_posit
 s = s.replace("private val encodeMember: (ByteArray) -> ByteArray", "private val encodeMember: (ByteArray) -> EncodedMember")
 s = s.replace("ArrayDeque<Future<ByteArray>>(workerCount)", "ArrayDeque<Future<EncodedMember>>(workerCount)")
 s = s.replace("executor.submit<ByteArray>", "executor.submit<EncodedMember>")
+s = s.replace("private var aborted = false", "@Volatile private var aborted = false")
+s = s.replace("if (Thread.currentThread().isInterrupted) {\n                        encoded.clear()", "if (aborted || Thread.currentThread().isInterrupted) {\n                        encoded.clear()")
 s = s.replace(
     """                try:
                     encodeMember(input)
