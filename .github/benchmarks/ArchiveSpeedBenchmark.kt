@@ -155,9 +155,11 @@ internal object ArchiveSpeedBenchmark {
         check(root.mkdirs()) { "无法创建临时测试目录" }
         try {
             val datasetStartedAt = System.nanoTime()
+            val hashes = linkedMapOf<String, String>()
             val sources = (0 until 8).map { index ->
                 checkCancelled()
                 File(root, "speed-$index.bin").also { file ->
+                    val digest = MessageDigest.getInstance("SHA-256")
                     file.outputStream().buffered().use { output ->
                         val buffer = ByteArray(256 * 1024)
                         val fileBytes = sizeBytes / 8L
@@ -173,16 +175,16 @@ internal object ArchiveSpeedBenchmark {
                                     ((position * 73L + position / 101L + index * 29L + (position ushr 7)) and 255L).toByte()
                                 }
                             }
+                            digest.update(buffer, 0, count)
                             output.write(buffer, 0, count)
                             offset += count.toLong()
                         }
                     }
+                    hashes[file.name] = digest.digest().joinToString("") { "%02x".format(it) }
                 }
             }
             val datasetGenerationMs = ((System.nanoTime() - datasetStartedAt) / 1_000_000L).coerceAtLeast(1L)
-            val hashStartedAt = System.nanoTime()
-            val hashes = sources.associate { it.name to sha256(it) }
-            val hashBaselineMs = ((System.nanoTime() - hashStartedAt) / 1_000_000L).coerceAtLeast(1L)
+            val hashBaselineMs = 0L
             val totalBytes = sources.sumOf { it.length() }
             val results = mutableListOf<Result>()
             val peakPss = AtomicLong(Debug.getPss())
@@ -358,7 +360,7 @@ internal object ArchiveSpeedBenchmark {
                 appendLine("设备：${Build.MANUFACTURER} ${Build.MODEL}；Android ${Build.VERSION.RELEASE}（API ${Build.VERSION.SDK_INT}）")
                 appendLine("测试数据：8 个文件，共 ${totalBytes / (1024 * 1024)} MiB；每种支持创建的格式预热 1 次、正式测试 3 次，取中位数")
                 appendLine("测试档位上限：4GB；开始前按源文件、归档文件和解压文件预估所需空间。")
-                appendLine("准备耗时：测试数据生成 ${datasetGenerationMs} ms；源文件 SHA-256 基准建立 ${hashBaselineMs} ms。")
+                appendLine("准备耗时：测试数据生成（含同步 SHA-256）${datasetGenerationMs} ms；源文件基准哈希随数据写入完成，无额外整文件读取。")
                 appendLine("预热计入总测试耗时，但不混入正式成绩；扫描耗时是创建耗时中的独立子项，不重复累加。")
                 appendLine("本次实际读取默认设置：ZIP等级=$zipLevel（$zipMethodPreference）；归档缓冲=${archiveBufferBytes} B；7Z方法=$sevenZipMethod、等级=$sevenZipLevel、线程请求=$sevenZipThreads、固体模式=$sevenZipSolid。")
                 results.forEach { result ->
