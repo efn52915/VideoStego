@@ -48,7 +48,7 @@ replace_once(
     "                val warmupExtractMs = warmupSamples.sumOf { it.extractMs }\n"
     "                val warmupVerifyMs = warmupSamples.sumOf { it.verifyMs }\n"
     "                val warmupScanMs = warmupSamples.mapNotNull { it.scanMs }.sum()\n"
-    "                appendLine(\"预热独立统计：\${warmupSamples.size} 项；创建 \${warmupCreateMs} ms；扫描子项 \${warmupScanMs} ms；解压 \${warmupExtractMs} ms；校验 \${warmupVerifyMs} ms。预热不计入正式三次成绩。\")\n"
+    "                appendLine(\"预热独立统计：${warmupSamples.size} 项；创建 ${warmupCreateMs} ms；扫描子项 ${warmupScanMs} ms；解压 ${warmupExtractMs} ms；校验 ${warmupVerifyMs} ms。预热不计入正式三次成绩。\")\n"
     "                results.forEach { result ->\n",
     "separate warmup totals"
 )
