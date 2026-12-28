@@ -105,7 +105,42 @@ s = replace_once(s, "    fun workerCount(\n", helper + """    /**
 codec_path.write_text(s, encoding="utf-8")
 
 s = test_path.read_text(encoding="utf-8")
-s = s.replace("member.copyOf()", "EncodedMember(member.copyOf(), member.size)")
+s = replace_once(
+    s,
+    "if (member[0] == 0x11.toByte()) Thread.sleep(80)\n                member.copyOf()",
+    "if (member[0] == 0x11.toByte()) Thread.sleep(80)\n                EncodedMember(member.copyOf(), member.size)",
+    "ordered worker test result type"
+)
+s = replace_once(
+    s,
+    "release.await(5, TimeUnit.SECONDS)\n                    member.copyOf()",
+    "release.await(5, TimeUnit.SECONDS)\n                    EncodedMember(member.copyOf(), member.size)",
+    "parallel worker test result type"
+)
 s = replace_once(s, "encodeMember = { it.copyOf() }", "encodeMember = { EncodedMember(it.copyOf(), it.size) }", "cancellation test result type")
+if "fun encodedMemberWritesOnlyItsValidBytesAndClearsTransferredBuffer()" not in s:
+    s = replace_once(
+        s,
+        "    @Test\\n    fun workerLimitUsesAtMostTwoCoresAndDoesNotInventParallelismOnSingleCore() {",
+        """    @Test
+    fun encodedMemberWritesOnlyItsValidBytesAndClearsTransferredBuffer() {
+        val backing = byteArrayOf(9, 8, 7, 6)
+        val output = ByteArrayOutputStream()
+        val stream = ParallelMemberCompressorOutputStream(
+            target = output,
+            chunkSizeBytes = 256 * 1024,
+            parallelism = 1,
+            checkActive = {},
+            encodeMember = { EncodedMember(backing, 2) }
+        )
+        stream.use { it.write(byteArrayOf(1)) }
+        assertArrayEquals(byteArrayOf(9, 8), output.toByteArray())
+        assertArrayEquals(ByteArray(4), backing)
+    }
+
+    @Test
+    fun workerLimitUsesAtMostTwoCoresAndDoesNotInventParallelismOnSingleCore() {""",
+        "encoded member ownership regression test"
+    )
 test_path.write_text(s, encoding="utf-8")
 print("Applied bounded zero-copy ownership for BZIP2/XZ encoded member buffers.")
