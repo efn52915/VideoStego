@@ -8,11 +8,19 @@ SOURCE = Path("app/src/main/java/com/example/videostego/archive/ArchiveSpeedBenc
 TEST = Path("app/src/test/java/com/example/videostego/archive/ArchiveBenchmarkCleanupTest.kt")
 
 def replace_once(source: str, old: str, new: str, label: str) -> str:
-    if new in source:
+    if new in source and old not in source:
         return source
     if old not in source:
         raise SystemExit(f"{label}: expected source anchor missing")
     return source.replace(old, new, 1)
+
+def replace_all(source: str, old: str, new: str, expected: int, label: str) -> str:
+    count = source.count(old)
+    if count == 0 and new in source:
+        return source
+    if count != expected:
+        raise SystemExit(f"{label}: expected {expected} occurrences, found {count}")
+    return source.replace(old, new)
 
 s = SOURCE.read_text(encoding="utf-8")
 s = replace_once(s, "import java.io.File\n", "import java.io.File\nimport java.io.IOException\nimport java.nio.file.Files\n", "cleanup imports")
@@ -52,9 +60,8 @@ s = replace_once(
     "startup stale cleanup"
 )
 s = replace_once(s, "                    archive.delete()\n                    val label", "                    check(deleteBenchmarkTemporary(archive)) { \"无法清理上一轮归档文件：${archive.name}\" }\n                    val label", "round archive cleanup")
-s = replace_once(s, "                    destination.deleteRecursively()\n                    update(\"$name：正在解压并校验（$label）\")", "                    check(deleteBenchmarkTemporary(destination)) { \"无法清理上一轮解压目录：${destination.name}\" }\n                    update(\"$name：正在解压并校验（$label）\")", "round output pre-cleanup")
-s = replace_once(s, "                    destination.deleteRecursively()\n                    val sample", "                    check(deleteBenchmarkTemporary(destination)) { \"无法清理解压结果：${destination.name}\" }\n                    val sample", "round output post-cleanup")
-s = replace_once(s, "                archive.delete()\n                results += Result(name", "                check(deleteBenchmarkTemporary(archive)) { \"无法清理归档文件：${archive.name}\" }\n                results += Result(name", "archive final cleanup")
+s = replace_all(s, "                    destination.deleteRecursively()", "                    check(deleteBenchmarkTemporary(destination)) { \\"无法清理解压临时目录：${destination.name}\\" }", 4, "all extraction directory cleanup")
+s = replace_all(s, "                archive.delete()\\n                results += Result(name", "                check(deleteBenchmarkTemporary(archive)) { \\"无法清理归档文件：${archive.name}\\" }\\n                results += Result(name", 2, "all archive final cleanup")
 s = replace_once(s, "                    destination.deleteRecursively()\n                    update(\"$name：正在解压并校验", "                    check(deleteBenchmarkTemporary(destination)) { \"无法清理上一轮解压目录：${destination.name}\" }\n                    update(\"$name：正在解压并校验", "RAR output pre-cleanup")
 s = replace_once(s, "                    destination.deleteRecursively()\n                    val sample = Sample", "                    check(deleteBenchmarkTemporary(destination)) { \"无法清理解压结果：${destination.name}\" }\n                    val sample = Sample", "RAR output post-cleanup")
 s = replace_once(s, "                archive.delete()\n                results += Result(name", "                check(deleteBenchmarkTemporary(archive)) { \"无法清理归档文件：${archive.name}\" }\n                results += Result(name", "RAR archive final cleanup")
