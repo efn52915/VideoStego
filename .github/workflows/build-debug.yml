@@ -739,6 +739,21 @@ jobs:
             git push origin HEAD:main
           fi
 
+      - name: Apply structured archive scan timing callbacks
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 .github/benchmarks/apply-structured-scan-timing.py
+          ZIP_FILE="$(find . -maxdepth 1 -type f -name '*.zip' -print -quit)"
+          test -n "$ZIP_FILE"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add "$ZIP_FILE"
+          if ! git diff --cached --quiet; then
+            git commit -m "Measure archive scan time with explicit callbacks [skip ci]"
+            git push origin HEAD:main
+          fi
+
       - name: Upload current complete source ZIP for next-stage review
         uses: actions/upload-artifact@v4
         with:
