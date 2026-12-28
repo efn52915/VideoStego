@@ -224,6 +224,7 @@ import java.util.concurrent.atomic.AtomicLong
 /** Owns the benchmark worker, cancellation, persistent result state and foreground lifetime. */
 class ArchiveBenchmarkForegroundService : Service() {
     private var wakeLock: PowerManager.WakeLock? = null
+    private var screenWakeLock: PowerManager.WakeLock? = null
     @Volatile private var workerThread: Thread? = null
     @Volatile private var cancellation: AtomicBoolean? = null
     private val cancelRequestedAtMs = AtomicLong(0L)
@@ -248,6 +249,22 @@ class ArchiveBenchmarkForegroundService : Service() {
         wakeLock = power.newWakeLock(
             PowerManager.PARTIAL_WAKE_LOCK,
             "VideoStego:ArchiveBenchmark"
+        ).apply {
+            setReferenceCounted(false)
+            acquire(4L * 60L * 60L * 1000L)
+        }
+        acquireScreenWakeLock(power)
+    }
+
+    /**
+     * Keep the display awake while the user switches apps during an explicit benchmark.
+     * The Activity window flag alone stops working once the benchmark screen is backgrounded.
+     */
+    @Suppress("DEPRECATION")
+    private fun acquireScreenWakeLock(power: PowerManager) {
+        screenWakeLock = power.newWakeLock(
+            PowerManager.SCREEN_BRIGHT_WAKE_LOCK,
+            "VideoStego:ArchiveBenchmarkScreen"
         ).apply {
             setReferenceCounted(false)
             acquire(4L * 60L * 60L * 1000L)
@@ -361,6 +378,8 @@ class ArchiveBenchmarkForegroundService : Service() {
     override fun onDestroy() {
         cancellation?.set(true)
         workerThread?.takeIf { it.isAlive }?.interrupt()
+        runCatching { screenWakeLock?.takeIf { it.isHeld }?.release() }
+        screenWakeLock = null
         runCatching { wakeLock?.takeIf { it.isHeld }?.release() }
         wakeLock = null
         super.onDestroy()
