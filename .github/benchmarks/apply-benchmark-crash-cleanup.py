@@ -24,7 +24,10 @@ def all_exact(source, old, new, expected, label):
     return source.replace(old, new)
 
 s = SOURCE.read_text(encoding="utf-8")
-s = once(s, "import java.io.File\n", "import java.io.File\nimport java.io.IOException\nimport java.nio.file.Files\n", "cleanup imports")
+if "import java.io.IOException\n" not in s and "import java.nio.file.Files\n" not in s:
+    s = once(s, "import java.io.File\n", "import java.io.File\nimport java.io.IOException\nimport java.nio.file.Files\n", "cleanup imports")
+elif "import java.io.IOException\n" not in s or "import java.nio.file.Files\n" not in s:
+    raise SystemExit("cleanup imports: partial import set detected")
 helper = r'''internal fun cleanupStaleBenchmarkDirectories(cacheDir: File): Int {
     if (!cacheDir.isDirectory) throw IOException("无法访问测速缓存目录")
     val children = cacheDir.listFiles() ?: throw IOException("无法读取测速缓存目录")
@@ -53,7 +56,10 @@ internal fun deleteBenchmarkTemporary(file: File): Boolean {
 }
 
 '''
-s = once(s, "internal object ArchiveSpeedBenchmark {", helper + "internal object ArchiveSpeedBenchmark {", "cleanup helpers")
+if "internal fun cleanupStaleBenchmarkDirectories(" not in s and "internal fun deleteBenchmarkTemporary(" not in s:
+    s = once(s, "internal object ArchiveSpeedBenchmark {", helper + "internal object ArchiveSpeedBenchmark {", "cleanup helpers")
+elif "internal fun cleanupStaleBenchmarkDirectories(" not in s or "internal fun deleteBenchmarkTemporary(" not in s:
+    raise SystemExit("cleanup helpers: partial helper set detected")
 s = once(
     s,
     "        fun checkCancelled() {\n            if (cancelled.get()) throw InterruptedException(\"测试已取消\")\n        }\n        val parent = context.cacheDir.canonicalFile",
