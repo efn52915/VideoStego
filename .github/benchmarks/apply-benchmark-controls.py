@@ -59,6 +59,122 @@ replace_once(
     "        }\n",
     "record cleanup outcome"
 )
+
+replace_once(
+    "private data class Sample(val createMs: Long?, val extractMs: Long, val size: Long, val engine: String? = null, val verifyMs: Long = 0L, val scanMs: Long? = null, val round: Int = 0)",
+    "private data class Sample(val createMs: Long?, val extractMs: Long, val size: Long, val engine: String? = null, val verifyMs: Long = 0L, val scanMs: Long? = null, val round: Int = 0, val inputBytes: Long = 0L)",
+    "sample input byte tracking"
+)
+replace_once(
+    "            val datasetGenerationMs = ((System.nanoTime() - datasetStartedAt) / 1_000_000L).coerceAtLeast(1L)\n            val totalBytes = sources.sumOf { it.length() }\n",
+    """            val datasetGenerationMs = ((System.nanoTime() - datasetStartedAt) / 1_000_000L).coerceAtLeast(1L)
+            val totalBytes = sources.sumOf { it.length() }
+            // Warm-up exercises the engine/JIT/cache on a small sample, not another full-size pass.
+            val warmupDatasetStartedAt = System.nanoTime()
+            val warmupHashes = linkedMapOf<String, String>()
+            val warmupSources = (0 until 8).map { index ->
+                checkCancelled()
+                File(root, "warmup-$index.bin").also { file ->
+                    val digest = MessageDigest.getInstance("SHA-256")
+                    file.outputStream().buffered().use { output ->
+                        val buffer = ByteArray(256 * 1024)
+                        var offset = 0L
+                        val fileBytes = 1024L * 1024L
+                        while (offset < fileBytes) {
+                            checkCancelled()
+                            val count = minOf(buffer.size.toLong(), fileBytes - offset).toInt()
+                            for (i in 0 until count) {
+                                val position = offset + i.toLong()
+                                buffer[i] = if (position % 4096L < 3072L) {
+                                    ((position / 17L + index * 11L) % 31L).toByte()
+                                } else {
+                                    ((position * 73L + position / 101L + index * 29L + (position ushr 7)) and 255L).toByte()
+                                }
+                            }
+                            digest.update(buffer, 0, count)
+                            output.write(buffer, 0, count)
+                            offset += count.toLong()
+                        }
+                    }
+                    warmupHashes[file.name] = digest.digest().joinToString("") { "%02x".format(it) }
+                }
+            }
+            val warmupDatasetGenerationMs = ((System.nanoTime() - warmupDatasetStartedAt) / 1_000_000L).coerceAtLeast(1L)
+            val warmupBytes = warmupSources.sumOf { it.length() }
+""",
+    "small 8 MiB warmup dataset"
+)
+replace_once(
+    "            fun verifyOutput(destination: File) {\n                hashes.forEach { (name, expected) ->",
+    "            fun verifyOutput(destination: File, expectedHashes: Map<String, String>) {\n                expectedHashes.forEach { (name, expected) ->",
+    "verify selected warmup or measured hashes"
+)
+replace_once(
+    "                check(destination.listFiles()?.count { it.isFile } == hashes.size) { \"文件数量不正确\" }",
+    "                check(destination.listFiles()?.count { it.isFile } == expectedHashes.size) { \"文件数量不正确\" }",
+    "verify selected output count"
+)
+replace_once(
+    "                create: (File, (String) -> Unit) -> Unit,",
+    "                create: (List<File>, File, (String) -> Unit) -> Unit,",
+    "roundtrip source list signature"
+)
+replace_once(
+    "                    val label = if (round == 0) \"预热\" else \"第${round}次\"\n",
+    "                    val label = if (round == 0) \"预热（8 MiB）\" else \"第${round}次\"\n                    val runSources = if (round == 0) warmupSources else sources\n                    val expectedHashes = if (round == 0) warmupHashes else hashes\n                    val runBytes = runSources.sumOf { it.length() }\n",
+    "select 8 MiB warmup inputs"
+)
+replace_once(
+    "                    val createMs = elapsed { create(archive, scanStage) }",
+    "                    val createMs = elapsed { create(runSources, archive, scanStage) }",
+    "use selected source list"
+)
+replace_once(
+    "                    val verifyMs = elapsed { verifyOutput(destination) }",
+    "                    val verifyMs = elapsed { verifyOutput(destination, expectedHashes) }",
+    "verify matching input hashes"
+)
+replace_once(
+    "                    val sample = Sample(createMs, extractMs, archiveSize, engine, verifyMs, scanMs, round)",
+    "                    val sample = Sample(createMs, extractMs, archiveSize, engine, verifyMs, scanMs, round, runBytes)",
+    "record bytes per sample"
+)
+replace_once(
+    "val sample = Sample(null, time, archive.length(), verifyMs = verifyMs, round = round)",
+    "val sample = Sample(null, time, archive.length(), verifyMs = verifyMs, round = round, inputBytes = 14L)",
+    "record RAR fixture bytes"
+)
+replace_once(
+    "{ archive, stage -> Zip4jArchiveCreator.createWithProgress(archive, sources, zipLevel, null, null, totalBytes, null, { _, detail -> stage(detail) }, 4, archiveBufferBytes) },",
+    "{ runSources, archive, stage -> Zip4jArchiveCreator.createWithProgress(archive, runSources, zipLevel, null, null, runSources.sumOf { it.length() }, null, { _, detail -> stage(detail) }, 4, archiveBufferBytes) },",
+    "ZIP warmup inputs"
+)
+replace_once(
+    "{ archive, stage ->\n                        sevenZipEngine = SevenZipArchiveCreator.create(\n                            sources, archive, null, null, bufferSize = archiveBufferBytes,",
+    "{ runSources, archive, stage ->\n                        sevenZipEngine = SevenZipArchiveCreator.create(\n                            runSources, archive, null, null, bufferSize = archiveBufferBytes,",
+    "7Z warmup inputs"
+)
+replace_once(
+    "{ archive, stage -> TarArchiveCreator.create(sources, archive, format, bufferSize = archiveBufferBytes, onProgress = { _, _, entry -> stage(entry) }) },",
+    "{ runSources, archive, stage -> TarArchiveCreator.create(runSources, archive, format, bufferSize = archiveBufferBytes, onProgress = { _, _, entry -> stage(entry) }) },",
+    "TAR warmup inputs"
+)
+replace_once(
+    "                appendLine(\"准备耗时：测试数据生成（含同步 SHA-256）${datasetGenerationMs} ms；源文件基准哈希随数据写入完成，无额外整文件读取。\")",
+    "                appendLine(\"准备耗时：正式测试数据生成（含同步 SHA-256）${datasetGenerationMs} ms；8 MiB 预热数据生成 ${warmupDatasetGenerationMs} ms。\")\n                appendLine(\"预热数据量：${warmupBytes / (1024 * 1024)} MiB；正式数据量：${totalBytes / (1024 * 1024)} MiB。预热只用于引擎/JIT/缓存热身，不再重复压缩解压整份正式数据。\")",
+    "separate preparation and warmup data"
+)
+replace_once(
+    "appendLine(\"预热独立统计：${warmupSamples.size} 项；创建 ${warmupCreateMs} ms；扫描子项 ${warmupScanMs} ms；解压 ${warmupExtractMs} ms；校验 ${warmupVerifyMs} ms。预热不计入正式三次成绩。\")",
+    "appendLine(\"预热独立统计：${warmupSamples.size} 项；创建 ${warmupCreateMs} ms；扫描子项 ${warmupScanMs} ms；解压 ${warmupExtractMs} ms；校验 ${warmupVerifyMs} ms；数据生成 ${warmupDatasetGenerationMs} ms。预热不计入正式三次成绩。\")",
+    "warmup aggregate includes data generation"
+)
+replace_once(
+    "appendLine(\"预热：扫描 ${warm.scanMs?.let { \"$it ms\" } ?: \"未单独暴露，计入创建\"}；创建 ${warm.createMs ?: 0L} ms；解压 ${warm.extractMs} ms；校验 ${warm.verifyMs} ms；归档 ${warm.size / 1024} KiB\")",
+    "appendLine(\"预热：输入 ${warm.inputBytes / (1024 * 1024)} MiB；扫描 ${warm.scanMs?.let { \"$it ms\" } ?: \"未单独暴露，计入创建\"}；创建 ${warm.createMs ?: 0L} ms；解压 ${warm.extractMs} ms；校验 ${warm.verifyMs} ms；归档 ${warm.size / 1024} KiB\")",
+    "show warmup input size"
+)
+
 benchmark.write_text(s, encoding="utf-8")
 
 source_zips = [p for p in Path(".").glob("*.zip") if not p.name.endswith(".tmp.zip")]
