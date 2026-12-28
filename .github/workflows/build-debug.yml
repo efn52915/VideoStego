@@ -812,11 +812,12 @@ jobs:
             git push origin HEAD:main
           fi
 
-      - name: Add benchmark crash recovery and checked temporary cleanup
+      - name: Add benchmark recovery and parallel TAR-family codec optimization
         shell: bash
         run: |
           set -euo pipefail
           python3 .github/benchmarks/apply-benchmark-crash-cleanup.py
+          python3 .github/benchmarks/optimize-tar-codec-parallelism.py
           ZIP_FILE="$(find . -maxdepth 1 -type f -name '*.zip' -print -quit)"
           test -n "$ZIP_FILE"
           git config user.name "github-actions[bot]"
