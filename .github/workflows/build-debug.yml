@@ -923,6 +923,22 @@ jobs:
             git push origin HEAD:main
           fi
 
+      - name: Build diagnostic Release without code or resource shrinking
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("app/build.gradle.kts")
+          s = p.read_text(encoding="utf-8")
+          if s.count("isMinifyEnabled = true") != 1 or s.count("isShrinkResources = true") != 1:
+              raise SystemExit("Release 压缩设置数量与预期不符，停止构建，避免误改")
+          s = s.replace("isMinifyEnabled = true", "isMinifyEnabled = false", 1)
+          s = s.replace("isShrinkResources = true", "isShrinkResources = false", 1)
+          p.write_text(s, encoding="utf-8")
+          print("本次诊断仅关闭 Release 代码压缩和资源压缩；签名及其他设置保持不变。")
+          PY
+
       - name: Run archive tests and build all APKs in one Gradle session
         env:
           GRADLE_OPTS: -Xmx4096m -Dfile.encoding=UTF-8
