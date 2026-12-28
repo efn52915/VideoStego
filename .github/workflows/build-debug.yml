@@ -37,6 +37,12 @@ jobs:
           unzip -oq "$ZIP_FILE" -d .
           test -f gradle/wrapper/gradle-wrapper.properties
 
+      - name: Fix Android APK-embedded 7-Zip library detection
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 .github/benchmarks/fix-native-library-detection.py
+
       - name: Download and verify Gradle 9.6.1
         shell: bash
         run: |
