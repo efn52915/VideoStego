@@ -154,18 +154,18 @@ digest_helper = '''internal fun benchmarkSha256(file: File, checkCancelled: () -
 }
 '''
 if "internal fun benchmarkSha256(" not in s:
-    s=s.replace("internal object ArchiveSpeedBenchmark {", digest_helper + "\\ninternal object ArchiveSpeedBenchmark {", 1)
+    s=s.replace("internal object ArchiveSpeedBenchmark {", digest_helper + "\ninternal object ArchiveSpeedBenchmark {", 1)
 sha_start = s.index("    private fun sha256(file: File): String {")
-sha_end = s.index("\\n    private fun elapsed", sha_start)
-s = s[:sha_start] + "    private fun sha256(file: File, checkCancelled: () -> Unit): String = benchmarkSha256(file, checkCancelled)\\n" + s[sha_end:]
+sha_end = s.index("\n    private fun elapsed", sha_start)
+s = s[:sha_start] + "    private fun sha256(file: File, checkCancelled: () -> Unit): String = benchmarkSha256(file, checkCancelled)\n" + s[sha_end:]
 old_verify = "check(sha256(output) == expected)"
 new_verify = "check(sha256(output) { checkCancelled() } == expected)"
 if old_verify not in s:
     raise SystemExit("cancellable SHA-256 patch: verification call anchor missing")
 s=s.replace(old_verify, new_verify, 1)
-verify_anchor = "expectedHashes.forEach { (name, expected) ->\\n                    val output = File(destination, name)"
+verify_anchor = "expectedHashes.forEach { (name, expected) ->\n                    val output = File(destination, name)"
 if verify_anchor in s:
-    s=s.replace(verify_anchor, "expectedHashes.forEach { (name, expected) ->\\n                    checkCancelled()\\n                    val output = File(destination, name)", 1)
+    s=s.replace(verify_anchor, "expectedHashes.forEach { (name, expected) ->\n                    checkCancelled()\n                    val output = File(destination, name)", 1)
 
 Path(p).write_text(s,encoding="utf-8")
 
