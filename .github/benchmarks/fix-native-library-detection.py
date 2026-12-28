@@ -53,4 +53,16 @@ if "ARM64原生7-Zip库未打包，或APK内库无法读取" not in r:
 '''
     r = r[:start] + replacement + r[end:]
     runner.write_text(r, encoding="utf-8")
+
+# Kotlin internal declarations are JVM-name-mangled (nativeRun$app), while the
+# C++ library exports Java_..._nativeRun. Keep this JNI entry point public.
+bridge_text = bridge.read_text(encoding="utf-8")
+old_decl = "    internal external fun nativeRun("
+new_decl = "    external fun nativeRun("
+if old_decl in bridge_text:
+    bridge_text = bridge_text.replace(old_decl, new_decl, 1)
+elif new_decl not in bridge_text:
+    raise SystemExit("JNI nativeRun declaration not found; refusing to guess.")
+bridge.write_text(bridge_text, encoding="utf-8")
+
 print("Patched APK-embedded ARM64 JNI library detection.")
