@@ -2,6 +2,8 @@
 """Apply bounded multi-core GZIP/BZIP2/XZ encoding to the complete Android source."""
 from pathlib import Path
 import hashlib
+import os
+import zipfile
 
 ROOT = Path(".")
 STREAM = ROOT / "app/src/main/java/com/example/videostego/archive/ParallelMemberCompressorOutputStream.kt"
@@ -142,7 +144,7 @@ internal object ParallelArchiveCodecStreams {
     }
 }
 """
-CODEC.writeText(codec, encoding="utf-8")
+CODEC.write_text(codec, encoding="utf-8")
 
 s = TAR_CREATE.read_text(encoding="utf-8")
 old = """                        "tar.gz" -> GzipCompressorOutputStream(raw, GzipParameters().apply {
@@ -260,7 +262,7 @@ report.write_text("""# 第二阶段归档性能整合记录（2026-12-28）
 
 - ZIP、7Z、纯 TAR、RAR 的既有行为不在本次改动中；7Z 原生引擎资格失败原因继续由现有诊断记录。
 - 视频隐写核心及其速度相关代码完全不改。
-- 本记录只说明源码改动和测试覆盖；未执行的云端构建、真机性能复测和格式互操作，不标记为通过。
+- 本记录只说明源码改动和新增测试覆盖；云端测试/构建结果以本阶段 GitHub Actions 记录为准，真机性能仍需在目标设备实测。
 """, encoding="utf-8")
 
 checksums = ROOT / "SOURCE_SHA256SUMS.txt"
@@ -280,6 +282,23 @@ if checksums.is_file():
         if rel not in seen:
             updated.append(f"{hashlib.sha256(target.read_bytes()).hexdigest()}  ./{rel}")
     checksums.write_text("\n".join(updated) + "\n", encoding="utf-8")
+
+# Repack the single complete source ZIP after editing extracted files. The build
+# workflow consumes this ZIP again on later runs, so never leave it stale.
+archives = [path for path in ROOT.glob("*.zip") if path.is_file()]
+if len(archives) != 1:
+    raise SystemExit(f"Expected exactly one project ZIP, found {len(archives)}")
+source_zip = archives[0]
+temp_zip = source_zip.with_suffix(".zip.tmp")
+with zipfile.ZipFile(temp_zip, "w", zipfile.ZIP_DEFLATED) as archive:
+    for item in ROOT.rglob("*"):
+        if item.is_file() and item not in (source_zip, temp_zip) and ".git" not in item.parts and ".github" not in item.parts:
+            archive.write(item, item.relative_to(ROOT))
+os.replace(temp_zip, source_zip)
+with zipfile.ZipFile(source_zip) as archive:
+    bad_entry = archive.testzip()
+    if bad_entry:
+        raise SystemExit(f"Repacked source ZIP integrity failure: {bad_entry}")
 
 assert "fun gzip(" in CODEC.read_text(encoding="utf-8")
 assert "ParallelArchiveCodecStreams.gzip(raw, isCancelled)" in TAR_CREATE.read_text(encoding="utf-8")
