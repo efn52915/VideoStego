@@ -60,15 +60,16 @@ s = imports + "\n\n" + encoded_member + class_doc + class_marker + s[class_posit
 s = s.replace("private val encodeMember: (ByteArray) -> ByteArray", "private val encodeMember: (ByteArray) -> EncodedMember")
 s = s.replace("ArrayDeque<Future<ByteArray>>(workerCount)", "ArrayDeque<Future<EncodedMember>>(workerCount)")
 s = s.replace("executor.submit<ByteArray>", "executor.submit<EncodedMember>")
-s = s.replace("private var aborted = false", "@Volatile private var aborted = false")
-s = s.replace("if (Thread.currentThread().isInterrupted) {\n                        encoded.clear()", "if (aborted || Thread.currentThread().isInterrupted) {\n                        encoded.clear()")
+s = s.replace("@Volatile @Volatile private var aborted = false", "@Volatile private var aborted = false")
+if "@Volatile private var aborted = false" not in s:
+    s = s.replace("private var aborted = false", "@Volatile private var aborted = false")
 s = s.replace(
-    """                try:
+    """                try {
                     encodeMember(input)
                 } finally {
                     input.fill(0)
                 }""",
-    """                try:
+    """                try {
                     val encoded = encodeMember(input)
                     // Some codecs may finish after Future.cancel(true); clear output before discarding it.
                     if (aborted || Thread.currentThread().isInterrupted) {
@@ -91,6 +92,14 @@ if "ArrayDeque<Future<EncodedMember>>(workerCount)" not in s or "executor.submit
     raise SystemExit("Parallel encoder future types were not corrected.")
 if "target.write(encoded.bytes, 0, encoded.length)" not in s:
     raise SystemExit("Parallel encoder does not write the bounded encoded-member length.")
+if s.count("internal class EncodedMember(") != 1:
+    raise SystemExit("EncodedMember declaration count is not exactly one.")
+if s.count("internal class ParallelMemberCompressorOutputStream(") != 1:
+    raise SystemExit("Parallel stream declaration count is not exactly one.")
+if "val encoded = encodeMember(input)" not in s or "if (aborted || Thread.currentThread().isInterrupted)" not in s:
+    raise SystemExit("Late cancellation cleanup was not applied.")
+if s.count("@Volatile private var aborted = false") != 1 or "@Volatile @Volatile" in s:
+    raise SystemExit("Abort visibility declaration is duplicated or missing.")
 stream_path.write_text(s, encoding="utf-8")
 
 # This file is small; write its canonical content to prevent duplicate helper blocks
@@ -284,6 +293,11 @@ if "fun cancelledCodecThatReturnsLateClearsItsOrphanedOutputBuffer()" not in s:
     fun workerLimitUsesAtMostTwoCoresAndDoesNotInventParallelismOnSingleCore() {""",
         "late cancellation cleanup and configured worker policy tests"
     )
+test_path.write_text(s, encoding="utf-8")
+if "fun cancelledCodecThatReturnsLateClearsItsOrphanedOutputBuffer()" not in s:
+    raise SystemExit("Late-cancellation regression test was not inserted.")
+if "fun workerLimitHonorsConfiguredThreadsAndDeviceCaps()" not in s:
+    raise SystemExit("Configured archive-thread regression test was not inserted.")
 
 # Report the same effective worker count used by the actual codec, and explain its caps.
 benchmark = benchmark_path.read_text(encoding="utf-8")
