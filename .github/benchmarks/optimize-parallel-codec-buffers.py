@@ -21,6 +21,14 @@ def replace_once(text: str, old: str, new: str, label: str) -> str:
 # Rebuild this declaration boundary deterministically. The class declaration itself
 # remains present after insertion, so a simple replace-once is not idempotent.
 s = stream_path.read_text(encoding="utf-8")
+# Remove every prior ownership wrapper before rebuilding the declaration boundary.
+# The workflow starts from the latest source ZIP, so this must also handle reruns.
+encoded_marker = "/** Owns a codec output buffer until it has been written or discarded. */"
+class_doc_marker = "/**\\n * Bounded parallel encoder"
+while encoded_marker in s:
+    start = s.index(encoded_marker)
+    end = s.index(class_doc_marker, start)
+    s = s[:start] + s[end:]
 class_marker = "internal class ParallelMemberCompressorOutputStream("
 class_position = s.index(class_marker)
 imports_end = s.index("/**\n * Bounded parallel encoder", 0)
