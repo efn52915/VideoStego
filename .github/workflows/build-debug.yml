@@ -515,7 +515,9 @@ jobs:
                   "if (nativeUsed) \"7zip-26.06-jni-mt-isolated\" else \"commons-compress; nativeEligible=$nativeEligible; fallbackReason=${nativeFallbackReason ?: \"unknown\"}\")"
               )
           ]
-          for old, new in changes:
+          for index, (old, new) in enumerate(changes):
+              if index == 0 and "var nativeFallbackReason:" in s:
+                  continue
               if old not in s:
                   if new in s:
                       continue
@@ -632,6 +634,14 @@ jobs:
               c = c.replace(old_reason, "            var nativeFallbackReason: String? = nativeEligibilityFailure", 1)
           elif "var nativeFallbackReason: String? = nativeEligibilityFailure" not in c:
               raise SystemExit("7Z fallback reason anchor missing.")
+          # Normalize all earlier injected copies: exactly one initializer must remain.
+          c_lines = c.splitlines()
+          c_lines = [line for line in c_lines if not line.strip().startswith("var nativeFallbackReason: String? =")]
+          native_used_index = next((i for i, line in enumerate(c_lines) if line.strip() == "var nativeUsed = false"), None)
+          if native_used_index is None:
+              raise SystemExit("7Z nativeUsed declaration missing.")
+          c_lines.insert(native_used_index + 1, "            var nativeFallbackReason: String? = nativeEligibilityFailure")
+          c = "\\n".join(c_lines) + "\\n"
           scan7 = "        val entries = collect(sources, output, partial, isCancelled, onProgress)"
           if scan7 in c and "扫描完成，准备压缩" not in c:
               c = c.replace(scan7, scan7 + '\n        onProgress("扫描完成，准备压缩", 0L, 0L, output.name)', 1)
