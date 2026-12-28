@@ -175,6 +175,72 @@ replace_once(
     "show warmup input size"
 )
 
+
+replace_once(
+    "    @Volatile private var lastCleanupSucceeded: Boolean? = null\n\n    fun cancelFromNotification() { activeCancellation.get()?.set(true) }",
+    "    @Volatile private var lastCleanupSucceeded: Boolean? = null\n    private val cancelRequestedAtMs = AtomicLong(0L)\n\n    fun cancelFromNotification() {\n        cancelRequestedAtMs.compareAndSet(0L, System.currentTimeMillis())\n        activeCancellation.get()?.set(true)\n    }",
+    "record notification cancellation request time"
+)
+replace_once(
+    "        activeCancellation.set(cancelled)\n        lastCleanupSucceeded = null\n",
+    "        activeCancellation.set(cancelled)\n        lastCleanupSucceeded = null\n        cancelRequestedAtMs.set(0L)\n",
+    "reset cancellation request timestamp"
+)
+replace_once(
+    "                if (cancelled.compareAndSet(false, true)) {\n                    setMessage(\"正在停止当前操作并清理临时文件…\")",
+    "                if (cancelled.compareAndSet(false, true)) {\n                    cancelRequestedAtMs.compareAndSet(0L, System.currentTimeMillis())\n                    setMessage(\"正在停止当前操作并清理临时文件…\")",
+    "record dialog cancellation request time"
+)
+replace_once(
+    "            }\n            activity.runOnUiThread {\n                activity.window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)",
+    """            }
+            if (cancelled.get()) {
+                val cleanupState = when (lastCleanupSucceeded) {
+                    true -> "success"
+                    false -> "failed"
+                    else -> "unknown"
+                }
+                runCatching {
+                    File(activity.applicationContext.filesDir, "archive-speed-benchmark-cancellations.log").appendText(
+                        "status=cancelled; requestedAtMs=${cancelRequestedAtMs.get()}; finishedAtMs=${System.currentTimeMillis()}; requestedBytes=${sizeBytes}; cleanup=${cleanupState}\\n"
+                    )
+                }
+            }
+            activity.runOnUiThread {
+                activity.window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)""",
+    "persist cancellation lifecycle and cleanup result"
+)
+replace_once(
+    "            fun verifyOutput(destination: File, expectedHashes: Map<String, String>) {\n                expectedHashes.forEach { (name, expected) ->\n                    val output = File(destination, name)\n                    check(output.isFile && sha256(output) == expected) { \"文件校验失败：$name\" }\n                }",
+    """            fun verifyOutput(destination: File, expectedHashes: Map<String, String>, expectedSizes: Map<String, Long>) {
+                expectedHashes.forEach { (name, expected) ->
+                    val output = File(destination, name)
+                    val expectedSize = expectedSizes[name] ?: error("缺少预期文件大小：$name")
+                    check(output.isFile && output.length() == expectedSize) { "文件大小校验失败：$name" }
+                    check(sha256(output) == expected) { "SHA-256 内容校验失败：$name" }
+                }""",
+    "explicit extracted file-size and SHA-256 verification"
+)
+replace_once(
+    "                    val expectedHashes = if (round == 0) warmupHashes else hashes\n                    val runBytes = runSources.sumOf { it.length() }",
+    "                    val expectedHashes = if (round == 0) warmupHashes else hashes\n                    val expectedSizes = runSources.associate { it.name to it.length() }\n                    val runBytes = runSources.sumOf { it.length() }",
+    "collect expected file sizes"
+)
+replace_once(
+    "                    val verifyMs = elapsed { verifyOutput(destination, expectedHashes) }",
+    "                    val verifyMs = elapsed { verifyOutput(destination, expectedHashes, expectedSizes) }",
+    "verify sizes and hashes"
+)
+replace_once(
+    "                        expected.forEach { (filename, contents) ->\n                            check(File(destination, filename).readText() == contents) { \"$name 文件校验失败：$filename\" }\n                        }",
+    """                        expected.forEach { (filename, contents) ->
+                            val extracted = File(destination, filename)
+                            check(extracted.length() == contents.toByteArray().size.toLong()) { "$name 文件大小校验失败：$filename" }
+                            check(extracted.readText() == contents) { "$name 文件内容校验失败：$filename" }
+                        }""",
+    "RAR fixture size and content verification"
+)
+
 benchmark.write_text(s, encoding="utf-8")
 
 source_zips = [p for p in Path(".").glob("*.zip") if not p.name.endswith(".tmp.zip")]
