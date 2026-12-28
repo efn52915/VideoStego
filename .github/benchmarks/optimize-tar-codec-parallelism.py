@@ -285,4 +285,9 @@ assert "fun gzip(" in CODEC.read_text(encoding="utf-8")
 assert "ParallelArchiveCodecStreams.gzip(raw, isCancelled)" in TAR_CREATE.read_text(encoding="utf-8")
 assert "gzipMemberStreamsDecodeWithJdkAndCommonsReaders" in CODEC_TEST.read_text(encoding="utf-8")
 assert "MAX_WORKERS = 3" in STREAM.read_text(encoding="utf-8")
+task_text = TASK_EXECUTOR.read_text(encoding="utf-8")
+assert task_text.count('engine.startsWith("7zip-26.06-jni-mt")') == 2
+assert "codec=commons-compress-gzip-members" in task_text
+assert "maxWorkers = 3" in task_text
+assert "maxWorkers = 3" in BENCH.read_text(encoding="utf-8")
 print("Integrated GZIP/BZIP2/XZ bounded parallel encoding and regression checks applied.")
