@@ -7,14 +7,14 @@ import zipfile
 SOURCE = Path("app/src/main/java/com/example/videostego/archive/ArchiveSpeedBenchmark.kt")
 TEST = Path("app/src/test/java/com/example/videostego/archive/ArchiveBenchmarkCleanupTest.kt")
 
-def replace_once(source: str, old: str, new: str, label: str) -> str:
+def once(source, old, new, label):
     if new in source and old not in source:
         return source
     if old not in source:
-        raise SystemExit(f"{label}: expected source anchor missing")
+        raise SystemExit(f"{label}: source anchor missing")
     return source.replace(old, new, 1)
 
-def replace_all(source: str, old: str, new: str, expected: int, label: str) -> str:
+def all_exact(source, old, new, expected, label):
     count = source.count(old)
     if count == 0 and new in source:
         return source
@@ -23,7 +23,7 @@ def replace_all(source: str, old: str, new: str, expected: int, label: str) -> s
     return source.replace(old, new)
 
 s = SOURCE.read_text(encoding="utf-8")
-s = replace_once(s, "import java.io.File\n", "import java.io.File\nimport java.io.IOException\nimport java.nio.file.Files\n", "cleanup imports")
+s = once(s, "import java.io.File\n", "import java.io.File\nimport java.io.IOException\nimport java.nio.file.Files\n", "cleanup imports")
 helper = '''internal fun cleanupStaleBenchmarkDirectories(cacheDir: File): Int {
     if (!cacheDir.isDirectory) throw IOException("无法访问测速缓存目录")
     val children = cacheDir.listFiles() ?: throw IOException("无法读取测速缓存目录")
@@ -52,20 +52,18 @@ internal fun deleteBenchmarkTemporary(file: File): Boolean {
 }
 
 '''
-s = replace_once(s, "internal object ArchiveSpeedBenchmark {", helper + "internal object ArchiveSpeedBenchmark {", "cleanup helpers")
-s = replace_once(
-    s,
+s = once(s, "internal object ArchiveSpeedBenchmark {", helper + "internal object ArchiveSpeedBenchmark {", "cleanup helpers")
+s = once(s,
     "        fun checkCancelled() {\n            if (cancelled.get()) throw InterruptedException(\"测试已取消\")\n        }\n        val parent = context.cacheDir.canonicalFile",
     "        fun checkCancelled() {\n            if (cancelled.get()) throw InterruptedException(\"测试已取消\")\n        }\n        update(\"正在清理上次异常退出遗留的测速临时文件…\")\n        checkCancelled()\n        val staleDirectoriesRemoved = cleanupStaleBenchmarkDirectories(context.cacheDir)\n        val parent = context.cacheDir.canonicalFile",
-    "startup stale cleanup"
-)
-s = replace_once(s, "                    archive.delete()\n                    val label", "                    check(deleteBenchmarkTemporary(archive)) { \"无法清理上一轮归档文件：${archive.name}\" }\n                    val label", "round archive cleanup")
-s = replace_all(s, "                    destination.deleteRecursively()", "                    check(deleteBenchmarkTemporary(destination)) { \\"无法清理解压临时目录：${destination.name}\\" }", 4, "all extraction directory cleanup")
-s = replace_all(s, "                archive.delete()\\n                results += Result(name", "                check(deleteBenchmarkTemporary(archive)) { \\"无法清理归档文件：${archive.name}\\" }\\n                results += Result(name", 2, "all archive final cleanup")
-s = replace_once(s, "                    destination.deleteRecursively()\n                    update(\"$name：正在解压并校验", "                    check(deleteBenchmarkTemporary(destination)) { \"无法清理上一轮解压目录：${destination.name}\" }\n                    update(\"$name：正在解压并校验", "RAR output pre-cleanup")
-s = replace_once(s, "                    destination.deleteRecursively()\n                    val sample = Sample", "                    check(deleteBenchmarkTemporary(destination)) { \"无法清理解压结果：${destination.name}\" }\n                    val sample = Sample", "RAR output post-cleanup")
-s = replace_once(s, "                archive.delete()\n                results += Result(name", "                check(deleteBenchmarkTemporary(archive)) { \"无法清理归档文件：${archive.name}\" }\n                results += Result(name", "RAR archive final cleanup")
-s = replace_once(s, "                appendLine(\"准备耗时：正式测试数据生成（含同步 SHA-256）${datasetGenerationMs} ms；8 MiB 预热数据生成 ${warmupDatasetGenerationMs} ms。\")", "                appendLine(\"准备耗时：正式测试数据生成（含同步 SHA-256）${datasetGenerationMs} ms；8 MiB 预热数据生成 ${warmupDatasetGenerationMs} ms。\")\n                appendLine(\"启动时清理上次异常退出遗留的测速目录：${staleDirectoriesRemoved} 个。\")", "cleanup report")
+    "startup cleanup")
+s = once(s, "                    archive.delete()", "                    check(deleteBenchmarkTemporary(archive)) { \"无法清理上一轮归档文件：${archive.name}\" }", "round archive cleanup")
+s = all_exact(s, "                    destination.deleteRecursively()", "                    check(deleteBenchmarkTemporary(destination)) { \"无法清理解压临时目录：${destination.name}\" }", 4, "extraction directory cleanup")
+s = all_exact(s, "                archive.delete()", "                check(deleteBenchmarkTemporary(archive)) { \"无法清理归档文件：${archive.name}\" }", 2, "archive final cleanup")
+s = once(s,
+    "                appendLine(\"准备耗时：正式测试数据生成（含同步 SHA-256）${datasetGenerationMs} ms；8 MiB 预热数据生成 ${warmupDatasetGenerationMs} ms。\")",
+    "                appendLine(\"准备耗时：正式测试数据生成（含同步 SHA-256）${datasetGenerationMs} ms；8 MiB 预热数据生成 ${warmupDatasetGenerationMs} ms。\")\n                appendLine(\"启动时清理上次异常退出遗留的测速目录：${staleDirectoriesRemoved} 个。\")",
+    "cleanup report")
 SOURCE.write_text(s, encoding="utf-8")
 
 TEST.parent.mkdir(parents=True, exist_ok=True)
@@ -119,7 +117,6 @@ class ArchiveBenchmarkCleanupTest {
 }
 ''', encoding="utf-8")
 
-# Repack the sole project source ZIP, preserving the complete project tree.
 archives = [p for p in Path(".").glob("*.zip") if p.is_file()]
 if len(archives) != 1:
     raise SystemExit(f"Expected exactly one project ZIP, found {len(archives)}")
@@ -134,4 +131,4 @@ with zipfile.ZipFile(source_zip) as archive:
     bad = archive.testzip()
     if bad:
         raise SystemExit(f"Source ZIP integrity failure: {bad}")
-print(f"Updated {source_zip} with crash-recovery cleanup and regression tests.")
+print(f"Updated {source_zip} with benchmark crash recovery and cleanup tests.")
