@@ -727,7 +727,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          echo "Applying the current integrated benchmark-control script"
+          echo "Applying the current integrated benchmark-control script (small warm-up dataset enabled)"
           python3 .github/benchmarks/apply-benchmark-controls.py
           ZIP_FILE="$(find . -maxdepth 1 -type f -name '*.zip' -print -quit)"
           test -n "$ZIP_FILE"
