@@ -11,6 +11,9 @@ import android.os.Debug
 import android.content.Intent
 import android.view.WindowManager
 import androidx.core.content.ContextCompat
+import com.example.videostego.configuredArchiveBufferSize
+import com.example.videostego.configuredSevenZCompression
+import com.example.videostego.core.DevicePerformanceProfile
 import android.widget.Toast
 import java.io.File
 import java.security.MessageDigest
@@ -278,18 +281,38 @@ internal object ArchiveSpeedBenchmark {
                 results += Result(name, samples, formatPeakPss.get(), warmupSample)
             }
 
+            val settings = context.getSharedPreferences("professional_file_manager", Context.MODE_PRIVATE)
+            val zipMethodPreference = settings.getString("zip_default_method", "默认 ZIP 压缩方式") ?: "默认 ZIP 压缩方式"
+            val zipLevel = when (zipMethodPreference) {
+                "存储" -> 0
+                "最快" -> 3
+                "标准" -> 1
+                "最佳" -> 2
+                else -> when {
+                    settings.contains("compression_level") -> settings.getInt("compression_level", 3)
+                    settings.contains("archive_zip_level") -> settings.getInt("archive_zip_level", 3)
+                    else -> 3
+                }
+            }.coerceIn(0, 3)
+            val archiveBufferBytes = configuredArchiveBufferSize(context)
+            val sevenZipLevel = settings.getInt("sevenz_compression_level", 1).coerceIn(0, 9)
+            val sevenZipSolid = settings.getBoolean("sevenz_solid", false)
+            val sevenZipThreads = DevicePerformanceProfile.cryptoThreads().coerceAtLeast(1)
+            val sevenZipMethod = configuredSevenZCompression(context)
+
             try {
                 checkCancelled()
                 measureRoundTrip("ZIP", "zip",
-                    { archive, stage -> Zip4jArchiveCreator.create(archive, sources, 1, null, onProgress = { _, detail -> stage(detail) }) },
+                    { archive, stage -> Zip4jArchiveCreator.createWithProgress(archive, sources, zipLevel, null, null, totalBytes, null, { _, detail -> stage(detail) }, 4, archiveBufferBytes) },
                     { archive, destination -> Zip4jArchiveReader.extract(archive, destination, null) },
-                    diagnostics = { "Zip4j compressionLevel=1" })
+                    diagnostics = { "Zip4j compressionLevel=$zipLevel; bufferBytes=$archiveBufferBytes; setting=$zipMethodPreference" })
                 var sevenZipEngine = "未记录"
                 measureRoundTrip("7Z", "7z",
                     { archive, stage ->
                         sevenZipEngine = SevenZipArchiveCreator.create(
-                            sources, archive, null, null, codecThreads = 2,
-                            solidMode = false, compressionLevel = 1, context = context,
+                            sources, archive, null, null, bufferSize = archiveBufferBytes,
+                            contentCompression = sevenZipMethod, codecThreads = sevenZipThreads,
+                            solidMode = sevenZipSolid, compressionLevel = sevenZipLevel, context = context,
                             onProgress = { phase, _, _, _ -> stage(phase) }
                         ).engine
                     },
@@ -297,11 +320,11 @@ internal object ArchiveSpeedBenchmark {
                         SevenZipArchiveExtractor.extract(archive, destination, null, context = context)
                     },
                     diagnostics = {
-                        val threads = NativeSevenZipRunner.effectiveThreadCount(2)
+                        val threads = NativeSevenZipRunner.effectiveThreadCount(sevenZipThreads)
                         if (sevenZipEngine.startsWith("7zip")) {
-                            "engine=$sevenZipEngine; nativeThreads=$threads; dictionaryBytes=${NativeSevenZipRunner.dictionaryBytes(totalBytes, threads, Runtime.getRuntime().maxMemory())}; compressionLevel=1; solid=false"
+                            "engine=$sevenZipEngine; nativeThreads=$threads; dictionaryBytes=${NativeSevenZipRunner.dictionaryBytes(totalBytes, threads, Runtime.getRuntime().maxMemory())}; method=$sevenZipMethod; compressionLevel=$sevenZipLevel; solid=$sevenZipSolid; bufferBytes=$archiveBufferBytes"
                         } else {
-                            "engine=$sevenZipEngine; requestedThreads=2; fallback=Commons Compress"
+                            "engine=$sevenZipEngine; requestedThreads=$sevenZipThreads; actualCodecThreads=1; method=$sevenZipMethod; compressionLevel=$sevenZipLevel; solid=$sevenZipSolid; bufferBytes=$archiveBufferBytes; fallback=Commons Compress"
                         }
                     })
                 listOf(
@@ -311,7 +334,7 @@ internal object ArchiveSpeedBenchmark {
                     Triple("TAR.XZ", "tar.xz", "tar.xz")
                 ).forEach { (name, extension, format) ->
                     measureRoundTrip(name, extension,
-                        { archive, stage -> TarArchiveCreator.create(sources, archive, format, onProgress = { _, _, entry -> stage(entry) }) },
+                        { archive, stage -> TarArchiveCreator.create(sources, archive, format, bufferSize = archiveBufferBytes, onProgress = { _, _, entry -> stage(entry) }) },
                         { archive, destination -> TarArchiveExtractor.extract(archive, destination) },
                         diagnostics = {
                             when (format) {
@@ -337,6 +360,7 @@ internal object ArchiveSpeedBenchmark {
                 appendLine("测试档位上限：4GB；开始前按源文件、归档文件和解压文件预估所需空间。")
                 appendLine("准备耗时：测试数据生成 ${datasetGenerationMs} ms；源文件 SHA-256 基准建立 ${hashBaselineMs} ms。")
                 appendLine("预热计入总测试耗时，但不混入正式成绩；扫描耗时是创建耗时中的独立子项，不重复累加。")
+                appendLine("本次实际读取默认设置：ZIP等级=$zipLevel（$zipMethodPreference）；归档缓冲=${archiveBufferBytes} B；7Z方法=$sevenZipMethod、等级=$sevenZipLevel、线程请求=$sevenZipThreads、固体模式=$sevenZipSolid。")
                 results.forEach { result ->
                     val extraction = result.samples.map { it.extractMs }.sorted()[1]
                     appendLine()
