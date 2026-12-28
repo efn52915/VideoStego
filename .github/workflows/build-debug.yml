@@ -12,6 +12,10 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: archive-build-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -639,6 +643,51 @@ jobs:
           if scan_tar in t and "扫描完成，准备压缩" not in t:
               t = t.replace(scan_tar, '        onProgress(0L, 0L, "正在扫描压缩条目")\n' + scan_tar + '\n        onProgress(0L, 0L, "扫描完成，准备压缩")', 1)
           tar.write_text(t, encoding="utf-8")
+
+          def replace_once(path, old, new, count=1):
+              file = Path(path)
+              content = file.read_text(encoding="utf-8")
+              if old not in content:
+                  if new in content:
+                      return
+                  raise SystemExit(f"Default-setting patch anchor missing: {path}")
+              file.write_text(content.replace(old, new, count), encoding="utf-8")
+
+          replace_once(
+              "app/src/main/java/com/example/videostego/FileManagerArchiveCreate.kt",
+              '        else -> prefs.getInt("archive_zip_level", 1)',
+              '''        else -> when {
+                      prefs.contains("compression_level") -> prefs.getInt("compression_level", 3)
+                      prefs.contains("archive_zip_level") -> prefs.getInt("archive_zip_level", 3)
+                      else -> 3
+                  }'''
+          )
+          replace_once(
+              "app/src/main/java/com/example/videostego/ui/fm/ZArchiverSettingsDialog.kt",
+              'p.getInt("compression_level", 1).coerceIn(0, levels.lastIndex)',
+              'p.getInt("compression_level", 3).coerceIn(0, levels.lastIndex)'
+          )
+          replace_once(
+              "app/src/main/java/com/example/videostego/ArchiveTaskExecutor.kt",
+              'input.getInt(PersistentFileTaskWorker.KEY_COMPRESSION_LEVEL, 1).coerceIn(0, 3)',
+              'input.getInt(PersistentFileTaskWorker.KEY_COMPRESSION_LEVEL, 3).coerceIn(0, 3)',
+              count=2
+          )
+          replace_once(
+              "app/src/main/java/com/example/videostego/PersistentFileTaskArchiveCreateOperations.kt",
+              'inputData.getInt(KEY_COMPRESSION_LEVEL, 1).coerceIn(0, 3)',
+              'inputData.getInt(KEY_COMPRESSION_LEVEL, 3).coerceIn(0, 3)'
+          )
+          replace_once(
+              "app/src/main/java/com/example/videostego/FileManagerPersistentQueueDialog.kt",
+              'persistentTaskData(info).getInt(PersistentFileTaskWorker.KEY_COMPRESSION_LEVEL, 1)',
+              'persistentTaskData(info).getInt(PersistentFileTaskWorker.KEY_COMPRESSION_LEVEL, 3)'
+          )
+          replace_once(
+              "app/src/main/java/com/example/videostego/PersistentFileTaskSupport.kt",
+              'val compressionLevel: Int = 1,',
+              'val compressionLevel: Int = 3,'
+          )
 
           source_zip = next(Path(".").glob("*.zip"))
           temp = source_zip.with_suffix(".zip.tmp")
