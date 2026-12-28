@@ -110,7 +110,7 @@ replace_once(
     "verify selected warmup or measured hashes"
 )
 replace_once(
-    "                check(destination.listFiles()?.count { it.isFile } == hashes.size) { \"文件数量不正确\" }",
+    "                check(destination.listFiles()?.count { it.isFile } == hashes.size) { \"解压文件数量不正确\" }",
     "                check(destination.listFiles()?.count { it.isFile } == expectedHashes.size) { \"文件数量不正确\" }",
     "verify selected output count"
 )
