@@ -858,6 +858,71 @@ jobs:
             keytool -genkeypair -v -keystore debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
           fi
 
+      - name: Sync corrected archive source ZIP before verification
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+          import hashlib
+          import os
+          import zipfile
+
+          root = Path(".")
+          test_rel = "app/src/test/java/com/example/videostego/archive/ParallelMemberCompressorOutputStreamTest.kt"
+          test_path = root / test_rel
+          source = test_path.read_text(encoding="utf-8")
+          broken = "        assertEquals(1, ParallelArchiveCodecStreams.workerCount(8, 128L * 1024L * 1024L, 4, 3)\n"
+          fixed = "        assertEquals(1, ParallelArchiveCodecStreams.workerCount(8, 128L * 1024L * 1024L, 4, 3))\n"
+          if broken in source:
+              source = source.replace(broken, fixed, 1)
+              test_path.write_text(source, encoding="utf-8")
+          elif fixed not in source:
+              raise SystemExit("目标测试行与预期不符，停止同步，避免误改源码")
+
+          sums = root / "SOURCE_SHA256SUMS.txt"
+          if sums.exists():
+              lines = sums.read_text(encoding="utf-8").splitlines()
+              digest = hashlib.sha256(test_path.read_bytes()).hexdigest()
+              prefix = "./" + test_rel
+              found = False
+              for i, line in enumerate(lines):
+                  if line.endswith("  " + prefix):
+                      lines[i] = digest + "  " + prefix
+                      found = True
+                      break
+              if not found:
+                  lines.append(digest + "  " + prefix)
+              sums.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+          archives = list(root.glob("*.zip"))
+          if len(archives) != 1:
+              raise SystemExit(f"预期根目录只有一个项目 ZIP，实际找到 {len(archives)} 个")
+          archive = archives[0]
+          temp = archive.with_suffix(archive.suffix + ".tmp")
+          with zipfile.ZipFile(temp, "w", zipfile.ZIP_DEFLATED) as out:
+              for path in root.rglob("*"):
+                  if not path.is_file() or path in (archive, temp):
+                      continue
+                  if ".git" in path.parts or ".github" in path.parts:
+                      continue
+                  out.write(path, path.relative_to(root))
+          with zipfile.ZipFile(temp) as check:
+              bad = check.testzip()
+              if bad:
+                  raise SystemExit(f"ZIP 完整性检查失败：{bad}")
+          os.replace(temp, archive)
+          print(f"已修正并重新打包：{archive}")
+          PY
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          ZIP_FILE="$(find . -maxdepth 1 -type f -name '*.zip' -print -quit)"
+          git add "$ZIP_FILE"
+          if ! git diff --cached --quiet; then
+            git commit -m "Sync corrected archive benchmark test source [skip ci]"
+            git push origin HEAD:main
+          fi
+
       - name: Run archive tests and build all APKs in one Gradle session
         env:
           GRADLE_OPTS: -Xmx4096m -Dfile.encoding=UTF-8
