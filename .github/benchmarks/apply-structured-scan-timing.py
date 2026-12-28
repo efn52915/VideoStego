@@ -51,17 +51,17 @@ replace(p,
     ): Result = try {
         createInternal(context, sources, output, password, splitSizeBytes, bufferSize, contentCompression, codecThreads, solidMode, compressionLevel, isCancelled, onProgress)''',
 '''        context: Context? = null,
-        onProgress: (String, Long, Long, String) -> Unit = { _, _, _, _ -> },
-        onScanTiming: ((Long) -> Unit)? = null
+        onScanTiming: ((Long) -> Unit)? = null,
+        onProgress: (String, Long, Long, String) -> Unit = { _, _, _, _ -> }
     ): Result = try {
-        createInternal(context, sources, output, password, splitSizeBytes, bufferSize, contentCompression, codecThreads, solidMode, compressionLevel, isCancelled, onProgress, onScanTiming)''', "7Z public callback")
+        createInternal(context, sources, output, password, splitSizeBytes, bufferSize, contentCompression, codecThreads, solidMode, compressionLevel, isCancelled, onScanTiming, onProgress)''', "7Z public callback")
 replace(p,
 '''        isCancelled: () -> Boolean,
         onProgress: (String, Long, Long, String) -> Unit
     ): Result {''',
 '''        isCancelled: () -> Boolean,
-        onProgress: (String, Long, Long, String) -> Unit,
-        onScanTiming: ((Long) -> Unit)?
+        onScanTiming: ((Long) -> Unit)?,
+        onProgress: (String, Long, Long, String) -> Unit
     ): Result {''', "7Z internal callback")
 replace(p,
 '''        onProgress("正在扫描待压缩项目", 0L, 0L, "正在枚举目录与文件")
@@ -79,8 +79,8 @@ replace(p,
         onProgress: (processedBytes: Long, totalBytes: Long, entryName: String) -> Unit = { _, _, _ -> }
     ): Result {''',
 '''        bufferSize: Int = 8 * 1024 * 1024,
-        onProgress: (processedBytes: Long, totalBytes: Long, entryName: String) -> Unit = { _, _, _ -> },
-        onScanTiming: ((Long) -> Unit)? = null
+        onScanTiming: ((Long) -> Unit)? = null,
+        onProgress: (processedBytes: Long, totalBytes: Long, entryName: String) -> Unit = { _, _, _ -> }
     ): Result {''', "TAR public callback")
 replace(p,
 '''        val partial = File(parent, ".${output.name}.${UUID.randomUUID()}.partial")
