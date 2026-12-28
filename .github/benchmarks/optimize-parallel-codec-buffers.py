@@ -121,7 +121,7 @@ s = replace_once(s, "encodeMember = { it.copyOf() }", "encodeMember = { EncodedM
 if "fun encodedMemberWritesOnlyItsValidBytesAndClearsTransferredBuffer()" not in s:
     s = replace_once(
         s,
-        "    @Test\\n    fun workerLimitUsesAtMostTwoCoresAndDoesNotInventParallelismOnSingleCore() {",
+        "    @Test\n    fun workerLimitUsesAtMostTwoCoresAndDoesNotInventParallelismOnSingleCore() {",
         """    @Test
     fun encodedMemberWritesOnlyItsValidBytesAndClearsTransferredBuffer() {
         val backing = byteArrayOf(9, 8, 7, 6)
