@@ -11,6 +11,7 @@ import android.os.Debug
 import android.content.Intent
 import android.view.WindowManager
 import androidx.core.content.ContextCompat
+import com.example.videostego.ArchiveBenchmarkForegroundService
 import com.example.videostego.configuredArchiveBufferSize
 import com.example.videostego.configuredSevenZCompression
 import com.example.videostego.core.DevicePerformanceProfile
@@ -184,7 +185,6 @@ internal object ArchiveSpeedBenchmark {
                 }
             }
             val datasetGenerationMs = ((System.nanoTime() - datasetStartedAt) / 1_000_000L).coerceAtLeast(1L)
-            val hashBaselineMs = 0L
             val totalBytes = sources.sumOf { it.length() }
             val results = mutableListOf<Result>()
             val peakPss = AtomicLong(Debug.getPss())
