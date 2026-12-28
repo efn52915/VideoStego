@@ -56,6 +56,7 @@ internal object ArchiveSpeedBenchmark {
 
     private fun start(activity: Activity, sizeBytes: Long) {
         val cancelled = AtomicBoolean(false)
+        val workerThread = AtomicReference<Thread?>()
         activity.window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         try {
             ContextCompat.startForegroundService(activity, Intent(activity, ArchiveBenchmarkForegroundService::class.java))
@@ -75,11 +76,12 @@ internal object ArchiveSpeedBenchmark {
             getButton(ProgressDialog.BUTTON_NEGATIVE).setOnClickListener {
                 if (cancelled.compareAndSet(false, true)) {
                     setMessage("正在停止当前操作并清理临时文件…")
+                    workerThread.get()?.interrupt()
                     getButton(ProgressDialog.BUTTON_NEGATIVE).isEnabled = false
                 }
             }
         }
-        Thread({
+        val worker = Thread({
             val result = runCatching {
                 execute(activity.applicationContext, sizeBytes, cancelled) { message ->
                     activity.runOnUiThread { if (!activity.isFinishing && !cancelled.get()) dialog.setMessage(message) }
@@ -105,7 +107,9 @@ internal object ArchiveSpeedBenchmark {
                         .setPositiveButton("知道了", null).show()
                 }
             }
-        }, "archive-speed-benchmark").start()
+        }, "archive-speed-benchmark")
+        workerThread.set(worker)
+        worker.start()
     }
 
     private fun sha256(file: File): String {
