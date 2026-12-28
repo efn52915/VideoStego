@@ -33,9 +33,9 @@ helper = '''internal fun cleanupStaleBenchmarkDirectories(cacheDir: File): Int {
     var removed = 0
     stale.forEach { directory ->
         if (!directory.deleteRecursively() && directory.exists()) {
-            throw IOException("无法清理上次测速遗留文件：${directory.name}")
+            throw IOException("无法清理上次测速遗留文件：\${directory.name}")
         }
-        if (directory.exists()) throw IOException("测速遗留目录仍然存在：${directory.name}")
+        if (directory.exists()) throw IOException("测速遗留目录仍然存在：\${directory.name}")
         removed += 1
     }
     return removed
@@ -53,17 +53,21 @@ internal fun deleteBenchmarkTemporary(file: File): Boolean {
 
 '''
 s = once(s, "internal object ArchiveSpeedBenchmark {", helper + "internal object ArchiveSpeedBenchmark {", "cleanup helpers")
-s = once(s,
+s = once(
+    s,
     "        fun checkCancelled() {\n            if (cancelled.get()) throw InterruptedException(\"测试已取消\")\n        }\n        val parent = context.cacheDir.canonicalFile",
     "        fun checkCancelled() {\n            if (cancelled.get()) throw InterruptedException(\"测试已取消\")\n        }\n        update(\"正在清理上次异常退出遗留的测速临时文件…\")\n        checkCancelled()\n        val staleDirectoriesRemoved = cleanupStaleBenchmarkDirectories(context.cacheDir)\n        val parent = context.cacheDir.canonicalFile",
-    "startup cleanup")
-s = once(s, "                    archive.delete()", "                    check(deleteBenchmarkTemporary(archive)) { \"无法清理上一轮归档文件：${archive.name}\" }", "round archive cleanup")
-s = all_exact(s, "                    destination.deleteRecursively()", "                    check(deleteBenchmarkTemporary(destination)) { \"无法清理解压临时目录：${destination.name}\" }", 4, "extraction directory cleanup")
-s = all_exact(s, "                archive.delete()", "                check(deleteBenchmarkTemporary(archive)) { \"无法清理归档文件：${archive.name}\" }", 2, "archive final cleanup")
-s = once(s,
-    "                appendLine(\"准备耗时：正式测试数据生成（含同步 SHA-256）${datasetGenerationMs} ms；8 MiB 预热数据生成 ${warmupDatasetGenerationMs} ms。\")",
-    "                appendLine(\"准备耗时：正式测试数据生成（含同步 SHA-256）${datasetGenerationMs} ms；8 MiB 预热数据生成 ${warmupDatasetGenerationMs} ms。\")\n                appendLine(\"启动时清理上次异常退出遗留的测速目录：${staleDirectoriesRemoved} 个。\")",
-    "cleanup report")
+    "startup cleanup"
+)
+s = once(s, "                    archive.delete()", '                    check(deleteBenchmarkTemporary(archive)) { "无法清理上一轮归档文件：\${archive.name}" }', "round archive cleanup")
+s = all_exact(s, "                    destination.deleteRecursively()", '                    check(deleteBenchmarkTemporary(destination)) { "无法清理解压临时目录：\${destination.name}" }', 4, "extraction directory cleanup")
+s = all_exact(s, "                archive.delete()", '                check(deleteBenchmarkTemporary(archive)) { "无法清理归档文件：\${archive.name}" }', 2, "archive final cleanup")
+s = once(
+    s,
+    '                appendLine("准备耗时：正式测试数据生成（含同步 SHA-256）\${datasetGenerationMs} ms；8 MiB 预热数据生成 \${warmupDatasetGenerationMs} ms。")',
+    '                appendLine("准备耗时：正式测试数据生成（含同步 SHA-256）\${datasetGenerationMs} ms；8 MiB 预热数据生成 \${warmupDatasetGenerationMs} ms。")\n                appendLine("启动时清理上次异常退出遗留的测速目录：\${staleDirectoriesRemoved} 个。")',
+    "cleanup report"
+)
 SOURCE.write_text(s, encoding="utf-8")
 
 TEST.parent.mkdir(parents=True, exist_ok=True)
