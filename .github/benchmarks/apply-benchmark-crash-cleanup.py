@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Remove stale archive benchmark data after an interrupted run and verify cleanup."""
 from pathlib import Path
+import hashlib
 import os
 import zipfile
 
@@ -62,6 +63,7 @@ s = once(
 s = once(s, "                    archive.delete()", '                    check(deleteBenchmarkTemporary(archive)) { "无法清理上一轮归档文件：${archive.name}" }', "round archive cleanup")
 s = all_exact(s, "                    destination.deleteRecursively()", '                    check(deleteBenchmarkTemporary(destination)) { "无法清理解压临时目录：${destination.name}" }', 4, "extraction directory cleanup")
 s = all_exact(s, "                archive.delete()", '                check(deleteBenchmarkTemporary(archive)) { "无法清理归档文件：${archive.name}" }', 2, "archive final cleanup")
+s = once(s, "lastCleanupSucceeded = runCatching { !root.exists() || root.deleteRecursively() }.getOrDefault(false)", "lastCleanupSucceeded = runCatching { deleteBenchmarkTemporary(root) }.getOrDefault(false)", "final cleanup verification")
 SOURCE.write_text(s, encoding="utf-8")
 
 TEST.parent.mkdir(parents=True, exist_ok=True)
@@ -112,14 +114,37 @@ class ArchiveBenchmarkCleanupTest {
         assertTrue(deleteBenchmarkTemporary(file))
         assertFalse(file.exists())
     }
+
+    @Test
+    fun checkedDeleteRemovesNestedTemporaryDirectoryAndVerifiesAbsence() {
+        val cache = temporary.newFolder("nested-delete-cache")
+        val directory = File(cache, "archive-speed-round")
+        val nested = File(directory, "partial/output")
+        assertTrue(nested.mkdirs())
+        File(nested, "unfinished.bin").writeText("partial")
+        assertTrue(deleteBenchmarkTemporary(directory))
+        assertFalse(directory.exists())
+    }
 }
 ''', encoding="utf-8")
 
+checksum_file = Path("SOURCE_SHA256SUMS.txt")
 archives = [p for p in Path(".").glob("*.zip") if p.is_file()]
 if len(archives) != 1:
     raise SystemExit(f"Expected exactly one project ZIP, found {len(archives)}")
 source_zip = archives[0]
 temp = source_zip.with_suffix(".zip.tmp")
+checksum_inputs = sorted(
+    item for item in Path(".").rglob("*")
+    if item.is_file()
+    and item not in (source_zip, temp, checksum_file)
+    and ".git" not in item.parts
+    and ".github" not in item.parts
+)
+checksum_file.write_text(
+    "".join(f"{hashlib.sha256(item.read_bytes()).hexdigest()}  ./{item.as_posix()}\\n" for item in checksum_inputs),
+    encoding="utf-8"
+)
 with zipfile.ZipFile(temp, "w", zipfile.ZIP_DEFLATED) as archive:
     for item in Path(".").rglob("*"):
         if item.is_file() and item not in (source_zip, temp) and ".git" not in item.parts and ".github" not in item.parts:
