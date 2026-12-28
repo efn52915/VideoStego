@@ -33,7 +33,7 @@ class ArchiveBenchmarkForegroundService : Service() {
         val power = getSystemService(Context.POWER_SERVICE) as PowerManager
         // Keep both CPU execution and the display awake during a user-requested benchmark.
         wakeLock = power.newWakeLock(
-            PowerManager.PARTIAL_WAKE_LOCK or PowerManager.SCREEN_DIM_WAKE_LOCK,
+            PowerManager.PARTIAL_WAKE_LOCK,
             "VideoStego:ArchiveBenchmark"
         ).apply {
             setReferenceCounted(false)
