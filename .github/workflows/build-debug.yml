@@ -540,6 +540,124 @@ jobs:
             git push origin HEAD:main
           fi
 
+      - name: Add background benchmark service, exact 7Z eligibility reasons, and scan timing
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p app/src/main/java/com/example/videostego
+          cp .github/benchmarks/ArchiveBenchmarkForegroundService.kt app/src/main/java/com/example/videostego/
+          python3 - <<'PY'
+          from pathlib import Path
+          import os, re, zipfile
+
+          manifest = Path("app/src/main/AndroidManifest.xml")
+          m = manifest.read_text(encoding="utf-8")
+          permission = '    <uses-permission android:name="android.permission.WAKE_LOCK" />'
+          if permission not in m:
+              anchor = '    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />'
+              if anchor not in m:
+                  raise SystemExit("Manifest foreground permission anchor missing.")
+              m = m.replace(anchor, anchor + "\\n" + permission, 1)
+          service = '''        <service
+              android:name=".ArchiveBenchmarkForegroundService"
+              android:exported="false"
+              android:foregroundServiceType="dataSync" />'''
+          if "ArchiveBenchmarkForegroundService" not in m:
+              m = m.replace("</application>", service + "\\n    </application>", 1)
+          manifest.write_text(m, encoding="utf-8")
+
+          runner = Path("app/src/main/java/com/example/videostego/archive/NativeSevenZipRunner.kt")
+          r = runner.read_text(encoding="utf-8")
+          if "fun eligibilityFailureReason(" not in r:
+              if "import android.os.Build" not in r:
+                  r = r.replace("import android.content.Context\\n", "import android.content.Context\\nimport android.os.Build\\n", 1)
+              start = r.index("    fun canCreate(")
+              end = r.index("    @Throws(IOException::class, InterruptedException::class)\\n    fun create(", start)
+              replacement = '''    fun eligibilityFailureReason(
+                  context: Context,
+                  sources: List<File>,
+                  password: CharArray?,
+                  splitSizeBytes: Long?,
+                  method: SevenZMethod
+              ): String? {
+                  if (password != null && password.isNotEmpty()) return "当前原生快速路径不支持加密归档"
+                  if (splitSizeBytes != null) return "当前原生快速路径不支持分卷归档"
+                  if (sources.isEmpty()) return "没有可压缩的源文件"
+                  if (sources.size > 128) return "源文件数量超过原生快速路径上限128"
+                  if (method != SevenZMethod.LZMA2) return "当前压缩算法不是LZMA2"
+                  val invalidName = sources.firstOrNull { it.name.isBlank() || it.name == "." || it.name == ".." || it.name.contains('\\\\') }
+                  if (invalidName != null) return "源文件名不符合原生路径要求：${invalidName.name}"
+                  if (Build.SUPPORTED_ABIS.none { it == "arm64-v8a" }) return "设备不支持ARM64运行环境"
+                  val libraryPath = context.applicationInfo.nativeLibraryDir
+                  val library = libraryPath?.let { File(it, "libvideostego_7zip.so") }
+                  if (library?.isFile != true) return "ARM64原生库文件缺失：${library?.absolutePath ?: libraryPath ?: "nativeLibraryDir为空"}"
+                  if (!NativeSevenZipBridge.isAvailable(context)) return "原生7-Zip桥接检查未通过"
+                  val parent = runCatching { sources.first().canonicalFile.parentFile }.getOrNull()
+                      ?: return "无法解析源文件所在目录"
+                  for (source in sources) {
+                      val sourceParent = runCatching { source.canonicalFile.parentFile }.getOrNull()
+                          ?: return "无法解析源文件路径：${source.name}"
+                      if (sourceParent != parent) return "所选文件不在同一目录：${source.name}"
+                  }
+                  return null
+              }
+
+              fun canCreate(
+                  context: Context,
+                  sources: List<File>,
+                  password: CharArray?,
+                  splitSizeBytes: Long?,
+                  method: SevenZMethod
+              ): Boolean = eligibilityFailureReason(context, sources, password, splitSizeBytes, method) == null
+
+          '''
+              r = r[:start] + replacement + r[end:]
+              runner.write_text(r, encoding="utf-8")
+
+          creator = Path("app/src/main/java/com/example/videostego/archive/SevenZipArchiveCreator.kt")
+          c = creator.read_text(encoding="utf-8")
+          old = "            val nativeEligible = context != null && NativeSevenZipRunner.canCreate(context, sources, password, splitSizeBytes, contentCompression)"
+          new = '''            val nativeEligibilityFailure = if (context == null) "context unavailable" else NativeSevenZipRunner.eligibilityFailureReason(context, sources, password, splitSizeBytes, contentCompression)
+                      val nativeEligible = nativeEligibilityFailure == null'''
+          if old in c:
+              c = c.replace(old, new, 1)
+          elif "val nativeEligibilityFailure =" not in c:
+              raise SystemExit("7Z native eligibility anchor missing.")
+          old_reason = '            var nativeFallbackReason: String? = if (nativeEligible) null else if (context == null) "context unavailable" else "native eligibility rejected device, library, or input constraints"'
+          if old_reason in c:
+              c = c.replace(old_reason, "            var nativeFallbackReason: String? = nativeEligibilityFailure", 1)
+          elif "var nativeFallbackReason: String? = nativeEligibilityFailure" not in c:
+              raise SystemExit("7Z fallback reason anchor missing.")
+          scan7 = "        val entries = collect(sources, output, partial, isCancelled, onProgress)"
+          if scan7 in c and "扫描完成，准备压缩" not in c:
+              c = c.replace(scan7, scan7 + '\\n        onProgress("扫描完成，准备压缩", 0L, 0L, output.name)', 1)
+          creator.write_text(c, encoding="utf-8")
+
+          tar = Path("app/src/main/java/com/example/videostego/archive/TarArchiveCreator.kt")
+          t = tar.read_text(encoding="utf-8")
+          scan_tar = "        val entries = collectEntries(sources, isCancelled, output, partial)"
+          if scan_tar in t and "扫描完成，准备压缩" not in t:
+              t = t.replace(scan_tar, '        onProgress(0L, 0L, "正在扫描压缩条目")\\n' + scan_tar + '\\n        onProgress(0L, 0L, "扫描完成，准备压缩")', 1)
+          tar.write_text(t, encoding="utf-8")
+
+          source_zip = next(Path(".").glob("*.zip"))
+          temp = source_zip.with_suffix(".zip.tmp")
+          with zipfile.ZipFile(temp, "w", zipfile.ZIP_DEFLATED) as archive:
+              for item in Path(".").rglob("*"):
+                  if item.is_file() and item not in (source_zip, temp) and ".git" not in item.parts and ".github" not in item.parts:
+                      archive.write(item, item.relative_to("."))
+          os.replace(temp, source_zip)
+          PY
+          ZIP_FILE="$(find . -maxdepth 1 -type f -name '*.zip' -print -quit)"
+          test -n "$ZIP_FILE"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add "$ZIP_FILE"
+          if ! git diff --cached --quiet; then
+            git commit -m "Add benchmark background execution and detailed diagnostics [skip ci]"
+            git push origin HEAD:main
+          fi
+
       - name: Upload current complete source ZIP for next-stage review
         uses: actions/upload-artifact@v4
         with:
