@@ -15,6 +15,7 @@ import java.util.Base64
 import java.util.Locale
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
+import java.util.concurrent.atomic.AtomicReference
 
 /** On-device archive benchmark for formats the app actually supports. */
 internal object ArchiveSpeedBenchmark {
@@ -152,10 +153,15 @@ internal object ArchiveSpeedBenchmark {
             val totalBytes = sources.sumOf { it.length() }
             val results = mutableListOf<Result>()
             val peakPss = AtomicLong(Debug.getPss())
+            val activeFormatPeakPss = AtomicReference(AtomicLong(peakPss.get()))
             val sampling = AtomicBoolean(true)
             val sampler = Thread({
                 while (sampling.get()) {
-                    runCatching { peakPss.updateAndGet { old -> maxOf(old, Debug.getPss()) } }
+                    runCatching {
+                        val current = Debug.getPss()
+                        peakPss.updateAndGet { old -> maxOf(old, current) }
+                        activeFormatPeakPss.get().updateAndGet { old -> maxOf(old, current) }
+                    }
                     try { Thread.sleep(100L) } catch (_: InterruptedException) { break }
                 }
             }, "archive-speed-memory-sampler")
@@ -177,6 +183,8 @@ internal object ArchiveSpeedBenchmark {
                 diagnostics: (() -> String)? = null
             ) {
                 val archive = File(root, "$name.$extension")
+                val formatPeakPss = AtomicLong(Debug.getPss())
+                activeFormatPeakPss.set(formatPeakPss)
                 val samples = mutableListOf<Sample>()
                 repeat(4) { round ->
                     checkCancelled()
@@ -198,10 +206,12 @@ internal object ArchiveSpeedBenchmark {
                     if (round > 0) samples += Sample(createMs, extractMs, archiveSize, engine)
                 }
                 archive.delete()
-                results += Result(name, samples, peakPss.get())
+                results += Result(name, samples, formatPeakPss.get())
             }
 
             fun measureRar(name: String, encoded: String) {
+                val formatPeakPss = AtomicLong(Debug.getPss())
+                activeFormatPeakPss.set(formatPeakPss)
                 val archive = File(root, "$name.rar").apply {
                     writeBytes(Base64.getDecoder().decode(encoded))
                 }
@@ -221,7 +231,7 @@ internal object ArchiveSpeedBenchmark {
                     if (round > 0) samples += Sample(null, time, archive.length())
                 }
                 archive.delete()
-                results += Result(name, samples, peakPss.get())
+                results += Result(name, samples, formatPeakPss.get())
             }
 
             try {
@@ -297,6 +307,7 @@ internal object ArchiveSpeedBenchmark {
                         appendLine("解压：${String.format(Locale.ROOT, "%.2f", measuredBytes * 1000.0 / extraction / 1048576.0)} MiB/s（${extraction} ms）")
                     }
                     appendLine("归档大小：${result.samples.map { it.size }.sorted()[1] / 1024} KiB")
+                    appendLine("该格式峰值内存采样：${result.peakPssKb} KiB")
                     result.samples.first().engine?.let { appendLine("实际执行参数：$it") }
                 }
                 appendLine()
