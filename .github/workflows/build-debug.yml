@@ -759,6 +759,7 @@ jobs:
         run: |
           set -euo pipefail
           python3 .github/benchmarks/apply-service-owned-benchmark.py
+          python3 .github/benchmarks/optimize-parallel-codec-buffers.py
           ZIP_FILE="$(find . -maxdepth 1 -type f -name '*.zip' -print -quit)"
           test -n "$ZIP_FILE"
           python3 - <<'PY'
