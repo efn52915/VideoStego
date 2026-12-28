@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Remove the redundant compressed-member byte-array copy in parallel BZIP2/XZ encoding."""
+"""Apply the bounded zero-copy BZIP2/XZ member-buffer optimization deterministically."""
 from pathlib import Path
 
 stream_path = Path("app/src/main/java/com/example/videostego/archive/ParallelMemberCompressorOutputStream.kt")
@@ -16,11 +16,14 @@ def replace_once(text: str, old: str, new: str, label: str) -> str:
         raise SystemExit(f"Optimization patch anchor missing ({label}); refusing partial update.")
     return text.replace(old, new, 1)
 
+# Rebuild this declaration boundary deterministically. The class declaration itself
+# remains present after insertion, so a simple replace-once is not idempotent.
 s = stream_path.read_text(encoding="utf-8")
-s = replace_once(
-    s,
-    "internal class ParallelMemberCompressorOutputStream(",
-    """/** Owns a codec output buffer until it has been written or discarded. */
+class_marker = "internal class ParallelMemberCompressorOutputStream("
+class_position = s.index(class_marker)
+imports_end = s.index("/**\n * Bounded parallel encoder", 0)
+imports = s[:imports_end].rstrip()
+encoded_member = """/** Owns a codec output buffer until it has been written or discarded. */
 internal class EncodedMember(
     val bytes: ByteArray,
     val length: Int
@@ -32,33 +35,77 @@ internal class EncodedMember(
     fun clear() = bytes.fill(0)
 }
 
-internal class ParallelMemberCompressorOutputStream(""",
-    "encoded member ownership type"
+"""
+class_doc = """/**
+ * Bounded parallel encoder for formats that explicitly permit concatenated streams
+ * (currently BZIP2 and XZ). Each input chunk becomes one complete independent member;
+ * members are emitted in original byte order, so the decoded byte stream is unchanged.
+ *
+ * At most [parallelism] chunks are in flight. This bounds queued input, encoded output,
+ * and codec working memory on mobile devices. The wrapped stream is not closed here;
+ * its owner remains responsible for closing the outer file stream.
+ */
+"""
+s = imports + "\n\n" + encoded_member + class_doc + class_marker + s[class_position + len(class_marker):]
+s = s.replace("private val encodeMember: (ByteArray) -> ByteArray", "private val encodeMember: (ByteArray) -> EncodedMember")
+s = s.replace("ArrayDeque<Future<ByteArray>>(workerCount)", "ArrayDeque<Future<EncodedMember>>(workerCount)")
+s = s.replace("executor.submit<ByteArray>", "executor.submit<EncodedMember>")
+s = s.replace(
+    "target.write(encoded)\n        } finally {\n            encoded.fill(0)\n        }",
+    "target.write(encoded.bytes, 0, encoded.length)\n        } finally {\n            encoded.clear()\n        }"
 )
-s = replace_once(s, "private val encodeMember: (ByteArray) -> ByteArray", "private val encodeMember: (ByteArray) -> EncodedMember", "encoded member result type")
-s = replace_once(s, "private val pending = ArrayDeque<Future<ByteArray>>(workerCount)", "private val pending = ArrayDeque<Future<EncodedMember>>(workerCount)", "bounded queue result type")
-s = replace_once(s, "            target.write(encoded)\n        } finally {\n            encoded.fill(0)\n        }", "            target.write(encoded.bytes, 0, encoded.length)\n        } finally {\n            encoded.clear()\n        }", "write only the valid encoded bytes")
-s = replace_once(s, "if (!cancelled && future.isDone) runCatching { future.get().fill(0) }", "if (!cancelled && future.isDone) runCatching { future.get().clear() }", "clear completed encoded buffers")
+s = s.replace("future.get().fill(0)", "future.get().clear()")
+if "private val encodeMember: (ByteArray) -> EncodedMember" not in s:
+    raise SystemExit("Parallel encoder callback type was not corrected.")
+if "ArrayDeque<Future<EncodedMember>>(workerCount)" not in s or "executor.submit<EncodedMember>" not in s:
+    raise SystemExit("Parallel encoder future types were not corrected.")
+if "target.write(encoded.bytes, 0, encoded.length)" not in s:
+    raise SystemExit("Parallel encoder does not write the bounded encoded-member length.")
 stream_path.write_text(s, encoding="utf-8")
 
-s = codec_path.read_text(encoding="utf-8")
-s = replace_once(
-    s,
-    """                val encoded = ByteArrayOutputStream(bytes.size)
-                BZip2CompressorOutputStream(encoded, 1).use { it.write(bytes) }
-                encoded.toByteArray()""",
-    """                encodeMember(bytes) { output -> BZip2CompressorOutputStream(output, 1) }""",
-    "BZIP2 backing-buffer transfer"
-)
-s = replace_once(
-    s,
-    """                val encoded = ByteArrayOutputStream(bytes.size)
-                XZCompressorOutputStream(encoded, 0).use { it.write(bytes) }
-                encoded.toByteArray()""",
-    """                encodeMember(bytes) { output -> XZCompressorOutputStream(output, 0) }""",
-    "XZ backing-buffer transfer"
-)
-helper = """    /**
+# This file is small; write its canonical content to prevent duplicate helper blocks
+# when the workflow is rerun against a source ZIP that already contains this change.
+codec = """package com.example.videostego.archive
+
+import java.io.ByteArrayOutputStream
+import java.io.OutputStream
+import org.apache.commons.compress.compressors.bzip2.BZip2CompressorOutputStream
+import org.apache.commons.compress.compressors.xz.XZCompressorOutputStream
+
+/** Parallel independent-member encoders for formats whose specifications allow concatenation. */
+internal object ParallelArchiveCodecStreams {
+    private const val MAX_WORKERS = 2
+    private const val MIN_PARALLEL_HEAP_BYTES = 256L * 1024L * 1024L
+
+    fun bzip2(target: OutputStream, isCancelled: () -> Boolean): OutputStream {
+        val workers = workerCount()
+        if (workers == 1) return BZip2CompressorOutputStream(target, 1)
+        return ParallelMemberCompressorOutputStream(
+            target = target,
+            chunkSizeBytes = ParallelMemberCompressorOutputStream.DEFAULT_CHUNK_BYTES,
+            parallelism = workers,
+            checkActive = { checkActive(isCancelled, "BZIP2") },
+            encodeMember = { bytes ->
+                encodeMember(bytes) { output -> BZip2CompressorOutputStream(output, 1) }
+            }
+        )
+    }
+
+    fun xz(target: OutputStream, isCancelled: () -> Boolean): OutputStream {
+        val workers = workerCount()
+        if (workers == 1) return XZCompressorOutputStream(target, 0)
+        return ParallelMemberCompressorOutputStream(
+            target = target,
+            chunkSizeBytes = ParallelMemberCompressorOutputStream.DEFAULT_CHUNK_BYTES,
+            parallelism = workers,
+            checkActive = { checkActive(isCancelled, "XZ") },
+            encodeMember = { bytes ->
+                encodeMember(bytes) { output -> XZCompressorOutputStream(output, 0) }
+            }
+        )
+    }
+
+    /**
      * Transfer ownership of the backing array instead of calling ByteArrayOutputStream.toByteArray(),
      * which copies every compressed member a second time. A small headroom avoids the common
      * growth-and-copy path for BZIP2/XZ framing while keeping the existing bounded worker queue.
@@ -94,30 +141,38 @@ helper = """    /**
         }
     }
 
-"""
-s = replace_once(s, "    fun workerCount(\n", helper + """    /**
+    /**
      * Two workers use a second core while keeping codec working memory bounded.
      * Devices with a small application heap or only one CPU core stay on the original
      * single-stream path to avoid memory pressure and parallel-dispatch overhead.
      */
     fun workerCount(
-""", "bounded codec worker policy placement")
-codec_path.write_text(s, encoding="utf-8")
+        availableProcessors: Int = Runtime.getRuntime().availableProcessors(),
+        maxHeapBytes: Long = Runtime.getRuntime().maxMemory()
+    ): Int = if (availableProcessors >= 2 && maxHeapBytes >= MIN_PARALLEL_HEAP_BYTES) MAX_WORKERS else 1
+
+    private fun checkActive(isCancelled: () -> Boolean, codec: String) {
+        if (isCancelled() || Thread.currentThread().isInterrupted) {
+            throw InterruptedException("$codec 归档压缩已取消")
+        }
+    }
+}
+"""
+codec_path.write_text(codec, encoding="utf-8")
 
 s = test_path.read_text(encoding="utf-8")
-s = replace_once(
-    s,
+s = s.replace(
     "if (member[0] == 0x11.toByte()) Thread.sleep(80)\n                member.copyOf()",
-    "if (member[0] == 0x11.toByte()) Thread.sleep(80)\n                EncodedMember(member.copyOf(), member.size)",
-    "ordered worker test result type"
+    "if (member[0] == 0x11.toByte()) Thread.sleep(80)\n                EncodedMember(member.copyOf(), member.size)"
 )
-s = replace_once(
-    s,
+s = s.replace(
     "release.await(5, TimeUnit.SECONDS)\n                    member.copyOf()",
-    "release.await(5, TimeUnit.SECONDS)\n                    EncodedMember(member.copyOf(), member.size)",
-    "parallel worker test result type"
+    "release.await(5, TimeUnit.SECONDS)\n                    EncodedMember(member.copyOf(), member.size)"
 )
-s = replace_once(s, "encodeMember = { it.copyOf() }", "encodeMember = { EncodedMember(it.copyOf(), it.size) }", "cancellation test result type")
+s = s.replace(
+    "encodeMember = { it.copyOf() }",
+    "encodeMember = { EncodedMember(it.copyOf(), it.size) }"
+)
 if "fun encodedMemberWritesOnlyItsValidBytesAndClearsTransferredBuffer()" not in s:
     s = replace_once(
         s,
@@ -143,4 +198,4 @@ if "fun encodedMemberWritesOnlyItsValidBytesAndClearsTransferredBuffer()" not in
         "encoded member ownership regression test"
     )
 test_path.write_text(s, encoding="utf-8")
-print("Applied bounded zero-copy ownership for BZIP2/XZ encoded member buffers.")
+print("Applied canonical bounded zero-copy ownership for BZIP2/XZ encoded member buffers.")
