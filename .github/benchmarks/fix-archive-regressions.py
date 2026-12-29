@@ -77,7 +77,7 @@ if "processedBytes" in progress_source:
     counter = "processedBytes"
 else:
     expanded_at = progress_source.find("expanded = Math.addExact(expanded, read.toLong())", consume_at)
-    chosen_end = progress_source.find("\\n                                }", chosen_at)
+    chosen_end = progress_source.find("\n                                }", chosen_at)
     if expanded_at <= chosen_at or chosen_end < expanded_at:
         raise SystemExit("7Z expanded counter is not confined to selected output writes")
     counter = "expanded"
@@ -214,6 +214,183 @@ replace_region(
     }
 """,
     "7Z selected-output preflight total"
+)
+
+
+
+replace_once(
+    "app/src/main/java/com/example/videostego/ArchiveTaskExecutor.kt",
+    """                    val effectiveCodecWorkers = ParallelArchiveCodecStreams.workerCount(
+                        requestedThreads = requestedCodecThreads, maxWorkers = 3
+                    )""",
+    """                    val effectiveCodecWorkers = if (format == "tar") 0 else ParallelArchiveCodecStreams.workerCount(
+                        requestedThreads = requestedCodecThreads, maxWorkers = 3
+                    )""",
+    "plain TAR codec-worker diagnostic"
+)
+
+
+replace_once(
+    "app/src/test/java/com/example/videostego/archive/ParallelMemberCompressorOutputStreamTest.kt",
+    """    @Test
+    fun workerLimitHonorsConfiguredThreadsAndDeviceCaps() {""",
+    """    @Test
+    fun cancellationWipesPendingPlaintextBeforeWorkerReturns() {
+        val active = AtomicBoolean(true)
+        val started = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val returned = CountDownLatch(1)
+        val capturedInput = java.util.concurrent.atomic.AtomicReference<ByteArray?>()
+        val output = ByteArrayOutputStream()
+        val stream = ParallelMemberCompressorOutputStream(
+            target = output,
+            chunkSizeBytes = 256 * 1024,
+            parallelism = 1,
+            checkActive = { if (!active.get()) throw InterruptedException("cancelled") },
+            encodeMember = { member ->
+                capturedInput.set(member)
+                started.countDown()
+                var interrupted = false
+                while (true) {
+                    try {
+                        if (release.await(50, TimeUnit.MILLISECONDS)) break
+                    } catch (_: InterruptedException) {
+                        interrupted = true
+                    }
+                }
+                if (interrupted) Thread.currentThread().interrupt()
+                returned.countDown()
+                EncodedMember(member.copyOf(), member.size)
+            }
+        )
+        stream.write(ByteArray(256 * 1024) { 5 })
+        assertTrue("codec worker should start", started.await(5, TimeUnit.SECONDS))
+        active.set(false)
+        stream.close()
+        val plaintext = capturedInput.get() ?: throw AssertionError("worker input was not captured")
+        assertArrayEquals("pending plaintext must be wiped before the worker returns", ByteArray(plaintext.size), plaintext)
+        assertTrue("worker should still be waiting until released", returned.count == 1L)
+        release.countDown()
+        assertTrue("worker should eventually exit", returned.await(5, TimeUnit.SECONDS))
+        assertEquals("cancelled member bytes must never be published", 0, output.size())
+    }
+    @Test
+    fun workerLimitHonorsConfiguredThreadsAndDeviceCaps() {""",
+    "parallel codec cancellation plaintext cleanup regression test"
+)
+
+parallel = "app/src/main/java/com/example/videostego/archive/ParallelMemberCompressorOutputStream.kt"
+replace_once(
+    parallel,
+    """    private val pending = ArrayDeque<Future<EncodedMember>>(workerCount)
+    private val executor: ExecutorService = Executors.newFixedThreadPool(workerCount, CodecThreadFactory())""",
+    """    private val pending = ArrayDeque<Future<EncodedMember>>(workerCount)
+    // Keep a reference to every submitted plaintext chunk so cancellation can wipe it
+    // even when Future.cancel prevents the worker callable from ever starting.
+    private val pendingInputs = java.util.IdentityHashMap<Future<EncodedMember>, ByteArray>()
+    private val executor: ExecutorService = Executors.newFixedThreadPool(workerCount, CodecThreadFactory())""",
+    "parallel codec pending-input ownership"
+)
+replace_once(
+    parallel,
+    """        try {
+            pending.addLast(executor.submit<EncodedMember> {
+                try {
+                    val encoded = encodeMember(input)
+                    // Some codecs may finish after Future.cancel(true); clear output before discarding it.
+                    if (aborted || Thread.currentThread().isInterrupted) {
+                        encoded.clear()
+                        throw InterruptedException("归档并行编码任务已取消")
+                    }
+                    encoded
+                } finally {
+                    input.fill(0)
+                }
+            })
+        } catch (error: Throwable) {
+            input.fill(0)
+            throw IOException("无法提交归档并行编码任务", error)
+        }""",
+    """        var submitted: Future<EncodedMember>? = null
+        try {
+            submitted = executor.submit<EncodedMember> {
+                try {
+                    val encoded = encodeMember(input)
+                    // Some codecs may finish after Future.cancel(true); clear output before discarding it.
+                    if (aborted || Thread.currentThread().isInterrupted) {
+                        encoded.clear()
+                        throw InterruptedException("归档并行编码任务已取消")
+                    }
+                    encoded
+                } finally {
+                    input.fill(0)
+                }
+            }
+            pendingInputs[submitted] = input
+            pending.addLast(submitted)
+        } catch (error: Throwable) {
+            submitted?.cancel(true)
+            submitted?.let(pendingInputs::remove)
+            input.fill(0)
+            throw IOException("无法提交归档并行编码任务", error)
+        }""",
+    "parallel codec pending-input tracking"
+)
+replace_once(
+    parallel,
+    """        val future = pending.removeFirst()
+        val encoded = try {""",
+    """        val future = pending.removeFirst()
+        val pendingInput = pendingInputs.remove(future)
+        val encoded = try {""",
+    "parallel codec drain input ownership"
+)
+replace_once(
+    parallel,
+    """        } catch (error: ExecutionException) {
+            val cause = error.cause ?: error
+            if (cause is IOException) throw cause
+            throw IOException("归档压缩成员编码失败", cause)
+        }
+        try {
+            checkActive()
+            target.write(encoded.bytes, 0, encoded.length)""",
+    """        } catch (error: ExecutionException) {
+            val cause = error.cause ?: error
+            if (cause is IOException) throw cause
+            throw IOException("归档压缩成员编码失败", cause)
+        } finally {
+            // Also covers cancellation before the worker callable starts.
+            pendingInput?.fill(0)
+        }
+        try {
+            checkActive()
+            target.write(encoded.bytes, 0, encoded.length)""",
+    "parallel codec drain input wipe"
+)
+replace_once(
+    parallel,
+    """        pending.forEach { future ->
+            val cancelled = future.cancel(true)
+            // Completed futures may still retain a compressed byte array; clear it
+            // immediately instead of waiting for the queue and task graph to be GC'd.
+            if (!cancelled && future.isDone) runCatching { future.get().clear() }
+        }
+        pending.clear()
+        executor.shutdownNow()""",
+    """        pending.forEach { future ->
+            val pendingInput = pendingInputs.remove(future)
+            val cancelled = future.cancel(true)
+            // Wipe plaintext even if cancellation prevents the callable from starting.
+            pendingInput?.fill(0)
+            // Completed futures may still retain a compressed byte array; clear it
+            // immediately instead of waiting for the queue and task graph to be GC'd.
+            if (!cancelled && future.isDone) runCatching { future.get().clear() }
+        }
+        pending.clear()
+        pendingInputs.clear()
+        executor.shutdownNow()""",
+    "parallel codec abort input wipe"
 )
 
 parallel = "app/src/main/java/com/example/videostego/archive/ParallelMemberCompressorOutputStream.kt"
