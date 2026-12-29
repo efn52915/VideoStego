@@ -479,3 +479,307 @@ if manifest.exists():
     manifest.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 print("7Z metadata, selective progress, and parallel cancellation fixes applied.")
+
+
+
+# 2026-12-29: encrypted 7Z must never be replayed through a second decoder.
+extractor = "app/src/main/java/com/example/videostego/archive/SevenZipArchiveExtractor.kt"
+replace_once(
+    extractor,
+    "private data class NativePlan(val entryCount: Int, val totalBytes: Long)",
+    "private data class NativePlan(val entryCount: Int, val totalBytes: Long, val hasEncryptedEntries: Boolean)",
+    "track encrypted 7Z entries in the native extraction plan"
+)
+replace_once(
+    extractor,
+    """                } catch (nativeFailure: IOException) {
+                    // A password/checksum rejection is already definitive enough to stop;
+                    // do not invoke a second decoder with the same wrong secret.
+                    if (nativeFailure is SevenZipPasswordOrIntegrityException ||
+                        nativeFailure.message.orEmpty().contains("7Z 文件需要密码")) throw nativeFailure
+                    // A failed native attempt is never allowed to contaminate the Java
+                    // fallback tree. Delete without following archive-created symlinks.
+                    deleteTreeNoFollow(staging.toPath())""",
+    """                } catch (nativeFailure: IOException) {
+                    // Encrypted entries must never be decoded a second time by the Java
+                    // fallback after the native engine has already attempted them.
+                    if (nativePlan.hasEncryptedEntries) {
+                        if (nativeFailure is SevenZipPasswordOrIntegrityException ||
+                            nativeFailure.message.orEmpty().contains("7Z 文件需要密码")) throw nativeFailure
+                        if (isEncryptedDataFailure(nativeFailure)) {
+                            if (password.isNullOrEmpty()) {
+                                throw IOException("7Z 文件需要密码，或加密数据校验失败（归档文件也可能已损坏）", nativeFailure)
+                            }
+                            throw SevenZipPasswordOrIntegrityException(nativeFailure)
+                        }
+                        // A storage/IPC/native-runtime failure is not evidence of a bad
+                        // password. Stop without replaying an expensive encrypted solid stream.
+                        throw IOException(
+                            "原生 7Z 加密解压失败，已停止二次解码：${nativeFailure.message ?: nativeFailure.javaClass.simpleName}",
+                            nativeFailure
+                        )
+                    }
+                    if (nativeFailure is SevenZipPasswordOrIntegrityException ||
+                        nativeFailure.message.orEmpty().contains("7Z 文件需要密码")) throw nativeFailure
+                    // A failed native attempt is never allowed to contaminate the Java
+                    // fallback tree. Delete without following archive-created symlinks.
+                    deleteTreeNoFollow(staging.toPath())""",
+    "stop encrypted 7Z from being decoded twice after native failure"
+)
+native_helper = """    private fun isEncryptedDataFailure(error: Throwable): Boolean {
+        val pending = java.util.ArrayDeque<Throwable>()
+        val seen = java.util.Collections.newSetFromMap(java.util.IdentityHashMap<Throwable, Boolean>())
+        pending.add(error)
+        while (pending.isNotEmpty() && seen.size < 32) {
+            val current = pending.removeFirst()
+            if (!seen.add(current)) continue
+            val message = (current.javaClass.simpleName + " " + current.message.orEmpty())
+                .lowercase(java.util.Locale.ROOT)
+            if (listOf(
+                    "wrong password", "incorrect password", "password required", "password is required",
+                    "data error", "headers error", "checksum", "crc failed", "authentication",
+                    "encrypted file", "cannot open encrypted", "can not open encrypted",
+                    "corruptedinputexception", "密码错误", "需要密码", "加密数据校验"
+                ).any(message::contains)
+            ) return true
+            current.cause?.let(pending::addLast)
+            current.suppressed.forEach(pending::addLast)
+        }
+        return false
+    }
+
+"""
+replace_once(
+    extractor,
+    "    private data class NativePlan(val entryCount: Int, val totalBytes: Long, val hasEncryptedEntries: Boolean)",
+    native_helper + "    private data class NativePlan(val entryCount: Int, val totalBytes: Long, val hasEncryptedEntries: Boolean)",
+    "classify encrypted 7Z native failures without masking storage errors"
+)
+replace_once(
+    extractor,
+    """                var count = 0
+                var totalBytes = 0L
+                // This is a metadata-only plan.""",
+    """                var count = 0
+                var totalBytes = 0L
+                var hasEncryptedEntries = false
+                // This is a metadata-only plan.""",
+    "detect encrypted 7Z entries from headers only"
+)
+replace_once(
+    extractor,
+    """                    ArchiveSafetyPolicy.validateEntryCount(++count, "7Z 压缩包")
+                    if (entry.isAntiItem""",
+    """                    ArchiveSafetyPolicy.validateEntryCount(++count, "7Z 压缩包")
+                    hasEncryptedEntries = hasEncryptedEntries ||
+                        entry.contentMethods?.any { it.method.name.contains("AES", ignoreCase = true) } == true
+                    if (entry.isAntiItem""",
+    "detect AES content methods before native extraction"
+)
+replace_once(
+    extractor,
+    "if (count == 0) null else NativePlan(count, totalBytes)",
+    "if (count == 0) null else NativePlan(count, totalBytes, hasEncryptedEntries)",
+    "carry encrypted-entry state into native extraction"
+)
+
+device_test = "app/src/androidTest/java/com/example/videostego/archive/NativeSevenZipDeviceSmokeTest.kt"
+device_test_block = """    @Test
+    fun encrypted7zUsesNativeExtractorAndWrongOrMissingPasswordStopsWithoutJavaReplay() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        assumeTrue("This encrypted 7Z smoke test requires an ARM64 Android device", Build.SUPPORTED_ABIS.contains("arm64-v8a"))
+        assertTrue("APK must contain libvideostego_7zip.so", NativeSevenZipBridge.isAvailable(context))
+        val root = File(context.cacheDir, "native-7zip-aes-" + System.nanoTime()).apply { mkdirs() }
+        try {
+            val password = "correct-device-password"
+            val payload = ByteArray(2 * 1024 * 1024 + 37) { index -> ((index * 97 + index / 23 + (index ushr 4)) and 0xff).toByte() }
+            val source = File(root, "encrypted-payload.bin").apply { writeBytes(payload) }
+            val archive = File(root, "encrypted.7z")
+            org.apache.commons.compress.archivers.sevenz.SevenZOutputFile(archive, password.toCharArray()).use { output ->
+                output.setContentCompression(SevenZMethod.LZMA2)
+                output.putArchiveEntry(output.createArchiveEntry(source, source.name))
+                source.inputStream().use { input ->
+                    val buffer = ByteArray(64 * 1024)
+                    while (true) {
+                        val count = input.read(buffer)
+                        if (count < 0) break
+                        output.write(buffer, 0, count)
+                    }
+                }
+                output.closeArchiveEntry()
+            }
+
+            val correctDestination = File(root, "correct-output")
+            val result = SevenZipArchiveExtractor.extract(
+                archive, correctDestination, password.toCharArray(), context = context
+            )
+            assertTrue("Encrypted 7Z must use the native multi-thread engine, got ${result.engine}", result.engine.startsWith("7zip"))
+            assertArrayEquals(payload, File(correctDestination, source.name).readBytes())
+
+            val wrongDestination = File(root, "wrong-output")
+            val wrongFailure = runCatching {
+                SevenZipArchiveExtractor.extract(archive, wrongDestination, "wrong-device-password".toCharArray(), context = context)
+            }.exceptionOrNull()
+            assertTrue("Wrong AES password must be reported as password/integrity failure: $wrongFailure", wrongFailure is SevenZipPasswordOrIntegrityException)
+            assertTrue(wrongFailure?.message.orEmpty().contains("密码错误"))
+            assertTrue("Wrong-password attempt must not publish partial output", !wrongDestination.exists())
+
+            val missingDestination = File(root, "missing-output")
+            val missingFailure = runCatching {
+                SevenZipArchiveExtractor.extract(archive, missingDestination, null, context = context)
+            }.exceptionOrNull()
+            assertTrue("Missing AES password must be reported clearly: $missingFailure", missingFailure?.message.orEmpty().contains("需要密码"))
+            assertTrue("Missing-password attempt must not publish partial output", !missingDestination.exists())
+            assertTrue("Failed encrypted attempts must remove staging directories", root.listFiles().orEmpty().none { it.name.endsWith(".partial") })
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+"""
+replace_once(
+    device_test,
+    "    @Test\n    fun cancellationInterruptsNativeSevenZipCompression() {",
+    device_test_block + "    @Test\n    fun cancellationInterruptsNativeSevenZipCompression() {",
+    "add real ARM64 encrypted 7Z native extraction regression test"
+)
+
+rar = "app/src/main/java/com/example/videostego/archive/RarArchiveExtractor.kt"
+replace_once(
+    rar,
+    "        var entryCount = 0\n        var totalBytes = 0L",
+    "        var entryCount = 0\n        var totalBytes = 0L\n        var archivePasswordProtected = false",
+    "track RAR archive encryption for error classification"
+)
+replace_once(
+    rar,
+    """            Archive(archiveFile, options).use { archive ->
+                val headers = archive.fileHeaders""",
+    """            Archive(archiveFile, options).use { archive ->
+                archivePasswordProtected = runCatching { archive.isPasswordProtected() }.getOrDefault(false)
+                val headers = archive.fileHeaders""",
+    "detect RAR password protection from Junrar metadata"
+)
+replace_once(
+    rar,
+    """        } catch (error: Exception) {
+            runCatching { staging.deleteRecursively() }
+            throw error
+        } finally {""",
+    """        } catch (error: Exception) {
+            runCatching { staging.deleteRecursively() }
+            throw normalizeFailure(error, password?.isNotEmpty() == true, archivePasswordProtected)
+        } finally {""",
+    "show actionable RAR password failures"
+)
+rar_normalizer = """    /** Converts Junrar's password/header/CRC failures into an actionable result. */
+    internal fun normalizeFailure(
+        error: Exception,
+        passwordProvided: Boolean,
+        archivePasswordProtected: Boolean
+    ): Exception {
+        if (error is InterruptedException || error is SecurityException) return error
+        val chain = ArrayList<Throwable>()
+        val pending = java.util.ArrayDeque<Throwable>()
+        val seen = java.util.Collections.newSetFromMap(java.util.IdentityHashMap<Throwable, Boolean>())
+        pending.add(error)
+        while (pending.isNotEmpty() && chain.size < 32) {
+            val current = pending.removeFirst()
+            if (!seen.add(current)) continue
+            chain += current
+            current.cause?.let(pending::addLast)
+            current.suppressed.forEach(pending::addLast)
+        }
+        val text = chain.joinToString(" ") { "${it.javaClass.simpleName} ${it.message.orEmpty()}" }
+            .lowercase(java.util.Locale.ROOT)
+        val passwordHint = listOf(
+            "password", "wrong password", "incorrect password", "password check", "encrypted header",
+            "encrypted file", "decrypt", "decryption", "密码", "口令"
+        ).any(text::contains)
+        val integrityHint = listOf(
+            "crc", "checksum", "data error", "corrupt", "corrupted", "header error", "header crc",
+            "校验", "损坏", "文件头"
+        ).any(text::contains)
+        if (passwordHint) {
+            return IOException(
+                if (passwordProvided) "RAR 密码错误，或加密数据校验失败（归档文件也可能已损坏）"
+                else "RAR 文件需要密码，请输入密码",
+                error
+            )
+        }
+        if (archivePasswordProtected && integrityHint) {
+            return IOException(
+                if (passwordProvided) "RAR 密码错误，或加密数据校验失败（归档文件也可能已损坏）"
+                else "RAR 文件需要密码，或加密数据校验失败（归档文件也可能已损坏）",
+                error
+            )
+        }
+        return error
+    }
+
+"""
+replace_once(
+    rar,
+    "    private fun checkCancelled(isCancelled: () -> Boolean) {",
+    rar_normalizer + "    private fun checkCancelled(isCancelled: () -> Boolean) {",
+    "classify RAR password and encrypted integrity errors"
+)
+
+rar_test = "app/src/test/java/com/example/videostego/archive/RarArchiveExtractorTest.kt"
+rar_test_block = """    @Test
+    fun mapsRarPasswordAndEncryptedIntegrityFailuresToClearMessages() {
+        val missing = RarArchiveExtractor.normalizeFailure(IOException("Encrypted header cannot be decoded"), false, false)
+        assertTrue(missing.message.orEmpty().contains("RAR 文件需要密码"))
+
+        val wrong = RarArchiveExtractor.normalizeFailure(IOException("Bad password"), true, false)
+        assertTrue(wrong.message.orEmpty().contains("RAR 密码错误"))
+
+        val encryptedCrc = RarArchiveExtractor.normalizeFailure(IOException("CRC check failed"), true, true)
+        assertTrue(encryptedCrc.message.orEmpty().contains("RAR 密码错误"))
+
+        val plainCrc = IOException("CRC check failed")
+        assertTrue("Unencrypted corruption must not be mislabeled as a password error",
+            RarArchiveExtractor.normalizeFailure(plainCrc, true, false) === plainCrc)
+    }
+
+"""
+replace_once(
+    rar_test,
+    "    @Test\n    fun rejectsExistingDestinationWithoutChangingIt() {",
+    rar_test_block + "    @Test\n    fun rejectsExistingDestinationWithoutChangingIt() {",
+    "add RAR password/error classification regression tests"
+)
+
+rar_integrity = "app/src/main/java/com/example/videostego/archive/RarIntegrityTester.kt"
+replace_once(
+    rar_integrity,
+    """        var count = 0
+        var bytesRead = 0L
+        Archive(file, password).use { archive ->
+            val headers = archive.fileHeaders""",
+    """        var count = 0
+        var bytesRead = 0L
+        var archivePasswordProtected = false
+        try {
+            Archive(file, password).use { archive ->
+                archivePasswordProtected = runCatching { archive.isPasswordProtected() }.getOrDefault(false)
+                val headers = archive.fileHeaders""",
+    "track RAR encryption during integrity tests"
+)
+replace_once(
+    rar_integrity,
+    """            }
+        }
+        return Result(count, bytesRead)
+    }
+}""",
+    """            }
+            }
+        } catch (error: Exception) {
+            throw RarArchiveExtractor.normalizeFailure(error, password.isNotEmpty(), archivePasswordProtected)
+        }
+        return Result(count, bytesRead)
+    }
+}""",
+    "normalize RAR integrity-test password errors"
+)
