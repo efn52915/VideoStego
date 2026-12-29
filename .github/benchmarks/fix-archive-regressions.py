@@ -129,7 +129,7 @@ else:
 replace_region(
     extractor,
     "    private fun inspectExtractionPlan(archive: File, password: CharArray?, selectedNames: Set<String>?): ExtractionPlan {",
-    "\n    /** Metadata-only plan",
+    "\n    private fun normalizeSevenZipFailure",
     """    private fun inspectExtractionPlan(archive: File, password: CharArray?, selectedNames: Set<String>?): ExtractionPlan {
         val selected = selectedNames?.let { ZipSelectionPolicy.normalizeSelectedNames(it.toList()) }
         return open(archive, password).use { reader ->
