@@ -134,12 +134,12 @@ else:
 
 replace_once(
     extractor,
-    `        val checksumFailure = chain.any {
+    """        val checksumFailure = chain.any {
             val message = it.message.orEmpty()
             message.contains("checksum", true) || message.contains("crc", true) || message.contains("authentication", true)
         }
-        val passwordException = chain.any {`,
-    `        val checksumFailure = chain.any {
+        val passwordException = chain.any {""",
+    """        val checksumFailure = chain.any {
             val message = it.message.orEmpty()
             message.contains("checksum", true) || message.contains("crc", true) || message.contains("authentication", true)
         }
@@ -148,7 +148,7 @@ replace_once(
             it.javaClass.simpleName.contains("CorruptedInputException", true) ||
                 it.message.orEmpty().contains("compressed data is corrupt", true)
         }
-        val passwordException = chain.any {`,
+        val passwordException = chain.any {""",
     "7Z AES compressed-data corruption classification"
 )
 replace_once(
