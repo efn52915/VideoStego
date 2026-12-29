@@ -105,8 +105,23 @@ helper = """    private fun checkActiveIo() {
 """
 parallel_path = ROOT / parallel
 parallel_source = parallel_path.read_text(encoding="utf-8")
-if "    private fun checkActiveIo() {" in parallel_source:
-    print("parallel stream cancellation exception normalization: already patched")
+# Earlier stages could insert the same helper more than once before this
+# final synchronization step. Keep exactly one complete definition.
+import re
+helper_pattern = re.compile(
+    r"(?ms)^    private fun checkActiveIo\\(\\) \\{\\n.*?^    \\}\\n"
+)
+helper_matches = list(helper_pattern.finditer(parallel_source))
+if len(helper_matches) > 1:
+    first = helper_matches[0]
+    tail = parallel_source[first.end():]
+    for match in reversed(helper_matches[1:]):
+        parallel_source = parallel_source[:match.start()] + parallel_source[match.end():]
+    parallel_path.write_text(parallel_source, encoding="utf-8")
+    CHANGES.append(parallel)
+    print(f"parallel stream cancellation helper: removed {len(helper_matches) - 1} duplicate definition(s)")
+elif len(helper_matches) == 1:
+    print("parallel stream cancellation exception normalization: already patched (single definition)")
 else:
     if insert_anchor not in parallel_source:
         raise SystemExit("Unexpected source anchor in " + parallel + ": parallel stream cancellation exception normalization")
