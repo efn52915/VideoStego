@@ -230,6 +230,40 @@ replace_once(
 )
 
 
+replace_once(
+    "app/src/main/java/com/example/videostego/FileManagerActivity.kt",
+    """                        val displayPercent = when {
+                            archiveFormat == com.example.videostego.archive.ArchiveFormat.ZIP -> countOrPercent.coerceIn(0, 99)
+                            archiveFormat == com.example.videostego.archive.ArchiveFormat.SEVEN_ZIP && total > 0L ->
+                                ((bytes.coerceAtMost(total).toDouble() / total.toDouble()) * 100.0).toInt().coerceIn(0, 99)
+                            else -> 0
+                        }""",
+    """                        val displayPercent = if (
+                            archiveFormat in setOf(
+                                com.example.videostego.archive.ArchiveFormat.ZIP,
+                                com.example.videostego.archive.ArchiveFormat.SEVEN_ZIP
+                            ) && total > 0L
+                        ) {
+                            ((bytes.coerceAtMost(total).toDouble() / total.toDouble()) * 100.0).toInt().coerceIn(0, 99)
+                        } else 0""",
+    "selected archive import progress derives percent from actual bytes"
+)
+
+replace_once(
+    "app/src/main/java/com/example/videostego/FileManagerActivity.kt",
+    """                    onProgress = { countOrPercent, bytes, name ->
+                        val displayPercent = if (archiveFormat == com.example.videostego.archive.ArchiveFormat.ZIP) {
+                            countOrPercent.coerceIn(0, 99)
+                        } else 0 // 没有可靠总量的格式只显示已处理字节数，不伪造百分比。
+                        progress(displayPercent, "提取 $name · ${formatSize(bytes)}")
+                    }""",
+    """                    onProgress = { countOrPercent, bytes, name ->
+                        // This callback has no declared total; countOrPercent is an entry count, not a percent.
+                        progress(0, "提取 $name · 条目 $countOrPercent · ${formatSize(bytes)}")
+                    }""",
+    "selected archive import never treats entry count as percent"
+)
+
 test_path = ROOT / "app/src/test/java/com/example/videostego/archive/ParallelMemberCompressorOutputStreamTest.kt"
 test_source = test_path.read_text(encoding="utf-8")
 test_pattern = re.compile(
@@ -316,6 +350,17 @@ replace_once(
         }""",
     "parallel codec pending-input tracking"
 )
+replace_once(
+    parallel,
+    """        try {
+            checkActive()
+            target.write(encoded.bytes, 0, encoded.length)""",
+    """        try {
+            checkActiveIo()
+            target.write(encoded.bytes, 0, encoded.length)""",
+    "normalize cancellation after codec future completion"
+)
+
 replace_once(
     parallel,
     """        val future = pending.removeFirst()
