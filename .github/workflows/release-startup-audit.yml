@@ -58,14 +58,14 @@ jobs:
           rm -f debug.keystore
           keytool -genkeypair -v -keystore debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
 
-      - name: Build six Release comparison APKs
+      - name: Build seven Release comparison APKs
         env:
           GRADLE_OPTS: -Xmx4096m -Dfile.encoding=UTF-8
         shell: bash
         run: |
           set -euo pipefail
           mkdir -p release-comparison
-          for variant in A_no_minify_no_shrink B_minify_only C_minify_and_shrink D_no_obfuscation E_no_optimization F_no_code_shrinking; do
+          for variant in A_no_minify_no_shrink B_minify_only C_minify_and_shrink D_no_obfuscation E_no_optimization F_no_code_shrinking G_keep_workmanager_workers; do
             work="/tmp/release-${variant}"
             mkdir -p "$work"
             cp -a . "$work/project"
@@ -91,6 +91,10 @@ jobs:
               F_no_code_shrinking)
                 sed -i 's/isShrinkResources = true/isShrinkResources = false/' app/build.gradle.kts
                 printf '\n-dontshrink\n-dontwarn **\n' >> app/proguard-rules.pro
+                ;;
+              G_keep_workmanager_workers)
+                sed -i 's/isShrinkResources = true/isShrinkResources = false/' app/build.gradle.kts
+                printf '\n# Diagnostic: WorkManager instantiates Worker subclasses by stored class name.\n-keep class * extends androidx.work.ListenableWorker { *; }\n' >> app/proguard-rules.pro
                 ;;
             esac
             ./gradlew :app:assembleRelease --stacktrace --no-daemon \
