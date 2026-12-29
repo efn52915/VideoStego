@@ -53,12 +53,6 @@ replace_once(
 )
 replace_once(
     extractor,
-    "                                totalRead = Math.addExact(totalRead, read.toLong())\n                                if (chosen) {",
-    "                                totalRead = Math.addExact(totalRead, read.toLong())\n                                processedBytes = Math.addExact(processedBytes, read.toLong())\n                                if (chosen) {",
-    "7Z count skipped solid-stream bytes"
-)
-replace_once(
-    extractor,
     "            runCatching { onProgress(count, expanded, destination.name) }",
     "            runCatching { onProgress(count, processedBytes, destination.name) }",
     "7Z final progress reports consumed bytes"
@@ -112,12 +106,25 @@ replace_region(
 
 # Progress bytes represent bytes actually written to selected outputs. Bytes
 # decoded from skipped solid-stream entries remain in totalRead for safety.
-replace_once(
-    extractor,
-    "                                totalRead = Math.addExact(totalRead, read.toLong())\n                                processedBytes = Math.addExact(processedBytes, read.toLong())\n                                if (chosen) {",
-    "                                totalRead = Math.addExact(totalRead, read.toLong())\n                                if (chosen) {\n                                    processedBytes = Math.addExact(processedBytes, read.toLong())",
-    "7Z selected-output progress accounting"
-)
+progress_path = ROOT / extractor
+progress_source = progress_path.read_text(encoding="utf-8")
+progress_outside = "                                totalRead = Math.addExact(totalRead, read.toLong())\\n                                processedBytes = Math.addExact(processedBytes, read.toLong())\\n                                if (chosen) {"
+progress_inside = "                                totalRead = Math.addExact(totalRead, read.toLong())\\n                                if (chosen) {\\n                                    processedBytes = Math.addExact(processedBytes, read.toLong())"
+progress_plain = "                                totalRead = Math.addExact(totalRead, read.toLong())\\n                                if (chosen) {"
+if progress_outside in progress_source:
+    progress_source = progress_source.replace(progress_outside, progress_inside, 1)
+    progress_path.write_text(progress_source, encoding="utf-8")
+    CHANGES.append(extractor)
+    print("7Z selected-output progress accounting: moved counter inside selected branch")
+elif progress_inside in progress_source:
+    print("7Z selected-output progress accounting: already patched")
+elif progress_plain in progress_source:
+    progress_source = progress_source.replace(progress_plain, progress_inside, 1)
+    progress_path.write_text(progress_source, encoding="utf-8")
+    CHANGES.append(extractor)
+    print("7Z selected-output progress accounting: patched")
+else:
+    raise SystemExit("Unexpected source anchor in " + extractor + ": selected-output progress accounting")
 
 replace_region(
     extractor,
