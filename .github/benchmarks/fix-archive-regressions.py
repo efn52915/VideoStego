@@ -230,54 +230,23 @@ replace_once(
 )
 
 
-replace_once(
-    "app/src/test/java/com/example/videostego/archive/ParallelMemberCompressorOutputStreamTest.kt",
-    """    @Test
-    fun workerLimitHonorsConfiguredThreadsAndDeviceCaps() {""",
-    """    @Test
-    fun cancellationWipesPendingPlaintextBeforeWorkerReturns() {
-        val active = AtomicBoolean(true)
-        val started = CountDownLatch(1)
-        val release = CountDownLatch(1)
-        val returned = CountDownLatch(1)
-        val capturedInput = java.util.concurrent.atomic.AtomicReference<ByteArray?>()
-        val output = ByteArrayOutputStream()
-        val stream = ParallelMemberCompressorOutputStream(
-            target = output,
-            chunkSizeBytes = 256 * 1024,
-            parallelism = 1,
-            checkActive = { if (!active.get()) throw InterruptedException("cancelled") },
-            encodeMember = { member ->
-                capturedInput.set(member)
-                started.countDown()
-                var interrupted = false
-                while (true) {
-                    try {
-                        if (release.await(50, TimeUnit.MILLISECONDS)) break
-                    } catch (_: InterruptedException) {
-                        interrupted = true
-                    }
-                }
-                if (interrupted) Thread.currentThread().interrupt()
-                returned.countDown()
-                EncodedMember(member.copyOf(), member.size)
-            }
-        )
-        stream.write(ByteArray(256 * 1024) { 5 })
-        assertTrue("codec worker should start", started.await(5, TimeUnit.SECONDS))
-        active.set(false)
-        stream.close()
-        val plaintext = capturedInput.get() ?: throw AssertionError("worker input was not captured")
-        assertArrayEquals("pending plaintext must be wiped before the worker returns", ByteArray(plaintext.size), plaintext)
-        assertTrue("worker should still be waiting until released", returned.count == 1L)
-        release.countDown()
-        assertTrue("worker should eventually exit", returned.await(5, TimeUnit.SECONDS))
-        assertEquals("cancelled member bytes must never be published", 0, output.size())
-    }
-    @Test
-    fun workerLimitHonorsConfiguredThreadsAndDeviceCaps() {""",
-    "parallel codec cancellation plaintext cleanup regression test"
+test_path = ROOT / "app/src/test/java/com/example/videostego/archive/ParallelMemberCompressorOutputStreamTest.kt"
+test_source = test_path.read_text(encoding="utf-8")
+test_pattern = re.compile(
+    r"(?ms)^    @Test\\n    fun cancellationWipesPendingPlaintextBeforeWorkerReturns\\(\\) \\{.*?^    \\}\\n"
 )
+test_matches = list(test_pattern.finditer(test_source))
+if not test_matches:
+    raise SystemExit("Required parallel codec plaintext-cancellation regression test is missing")
+if len(test_matches) > 1:
+    for match in reversed(test_matches[1:]):
+        test_source = test_source[:match.start()] + test_source[match.end():]
+    test_path.write_text(test_source, encoding="utf-8")
+    CHANGES.append(str(test_path.relative_to(ROOT)))
+    print(f"Removed {len(test_matches) - 1} duplicate plaintext-cancellation test definitions")
+else:
+    print("Parallel codec plaintext-cancellation regression test already exists exactly once")
+
 
 parallel = "app/src/main/java/com/example/videostego/archive/ParallelMemberCompressorOutputStream.kt"
 replace_once(
