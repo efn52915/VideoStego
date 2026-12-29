@@ -491,15 +491,6 @@ jobs:
           os.replace(temp, source_zip)
           PY
 
-      - name: Apply integrated benchmark controls and repack source
-        shell: bash
-        run: |
-          set -euo pipefail
-          echo "Applying the current integrated benchmark-control script (small warm-up dataset enabled)"
-          python3 .github/benchmarks/apply-benchmark-controls.py
-          ZIP_FILE="./归档优化整合源码-1.zip"
-          test -n "$ZIP_FILE"
-
       - name: Apply final second-phase archive optimization, repack source, and benchmark recovery
         shell: bash
         run: |
