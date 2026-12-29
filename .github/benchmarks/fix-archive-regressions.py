@@ -111,21 +111,52 @@ replace_region(
     "7Z password array ownership"
 )
 
-# Progress bytes represent bytes actually written to selected outputs. Bytes
-# decoded from skipped solid-stream entries remain in totalRead for safety.
+# Progress callbacks and result.bytesWritten use the same meaning: bytes
+# actually written to selected outputs. Skipped solid-stream bytes are read
+# internally for decoding, but must not inflate visible output progress.
 progress_path = ROOT / extractor
 progress_source = progress_path.read_text(encoding="utf-8")
-progress_inside = "                                totalRead = Math.addExact(totalRead, read.toLong())\n                                if (chosen) {\n                                    processedBytes = Math.addExact(processedBytes, read.toLong())"
-progress_outside = "                                totalRead = Math.addExact(totalRead, read.toLong())\n                                processedBytes = Math.addExact(processedBytes, read.toLong())\n                                if (chosen) {"
+progress_inside = """                                totalRead = Math.addExact(totalRead, read.toLong())
+                                if (chosen) {
+                                    processedBytes = Math.addExact(processedBytes, read.toLong())"""
+progress_outside = """                                totalRead = Math.addExact(totalRead, read.toLong())
+                                processedBytes = Math.addExact(processedBytes, read.toLong())
+                                if (chosen) {"""
 if progress_inside in progress_source:
-    progress_source = progress_source.replace(progress_inside, progress_outside, 1)
+    print("7Z selected-output progress: already counts only bytes written")
+elif progress_outside in progress_source:
+    progress_source = progress_source.replace(progress_outside, progress_inside, 1)
     progress_path.write_text(progress_source, encoding="utf-8")
     CHANGES.append(extractor)
-    print("7Z sequential decode progress: restored skipped solid-stream bytes")
-elif progress_outside in progress_source:
-    print("7Z sequential decode progress: already counts skipped solid-stream bytes")
+    print("7Z selected-output progress: restored counter inside selected-entry branch")
 else:
-    raise SystemExit("Unexpected source anchor in " + extractor + ": sequential decode progress")
+    raise SystemExit("Unexpected source anchor in " + extractor + ": selected-output progress")
+
+replace_once(
+    extractor,
+    `        val checksumFailure = chain.any {
+            val message = it.message.orEmpty()
+            message.contains("checksum", true) || message.contains("crc", true) || message.contains("authentication", true)
+        }
+        val passwordException = chain.any {`,
+    `        val checksumFailure = chain.any {
+            val message = it.message.orEmpty()
+            message.contains("checksum", true) || message.contains("crc", true) || message.contains("authentication", true)
+        }
+        // LZMA/XZ may report a wrong 7Z AES password as CorruptedInputException.
+        val compressedDataCorruption = chain.any {
+            it.javaClass.simpleName.contains("CorruptedInputException", true) ||
+                it.message.orEmpty().contains("compressed data is corrupt", true)
+        }
+        val passwordException = chain.any {`,
+    "7Z AES compressed-data corruption classification"
+)
+replace_once(
+    extractor,
+    "if ((checksumFailure || passwordException) && (encryptedEntry || (password != null && password.isNotEmpty()))) {",
+    "if ((checksumFailure || passwordException || compressedDataCorruption) &&\n            (encryptedEntry || (password != null && password.isNotEmpty()))) {",
+    "7Z AES wrong-password ambiguity classification"
+)
 
 replace_region(
     extractor,
