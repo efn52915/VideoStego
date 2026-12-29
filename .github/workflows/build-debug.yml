@@ -528,37 +528,30 @@ jobs:
             git push origin HEAD:main
           fi
 
-      - name: Record native 7Z fallback cause in complete source
+      - name: Verify native 7Z fallback diagnostics in complete source
         shell: bash
         run: |
           set -euo pipefail
           python3 - <<'PY'
           from pathlib import Path
           p = Path("app/src/main/java/com/example/videostego/archive/SevenZipArchiveCreator.kt")
+          if not p.is_file():
+              raise SystemExit(f"7Z creator source not found: {p}")
           s = p.read_text(encoding="utf-8")
-          changes = [
-              (
-                  "            var nativeUsed = false\n",
-                  "            var nativeUsed = false\n            var nativeFallbackReason: String? = if (nativeEligible) null else if (context == null) \"context unavailable\" else \"native eligibility rejected device, library, or input constraints\"\n"
-              ),
-              (
-                  "                } catch (nativeFailure: IOException) {\n                    if (solidMode) throw nativeFailure\n",
-                  "                } catch (nativeFailure: IOException) {\n                    nativeFallbackReason = (nativeFailure.message ?: nativeFailure.javaClass.simpleName).take(240)\n                    if (solidMode) throw nativeFailure\n"
-              ),
-              (
-                  "if (nativeUsed) \"7zip-26.06-jni-mt-isolated\" else \"commons-compress\")",
-                  "if (nativeUsed) \"7zip-26.06-jni-mt-isolated\" else \"commons-compress; nativeEligible=$nativeEligible; fallbackReason=${nativeFallbackReason ?: \"unknown\"}\")"
+          required = {
+              "fallback-reason state": "var nativeFallbackReason:" in s,
+              "native failure capture": "nativeFallbackReason = (nativeFailure.message" in s,
+              "engine result includes fallback reason": "fallbackReason=${nativeFallbackReason" in s,
+          }
+          missing = [name for name, present in required.items() if not present]
+          if missing:
+              details = ", ".join(missing)
+              raise SystemExit(
+                  "7Z diagnostics are incomplete in the source ZIP; missing: "
+                  + details
+                  + ". No automatic text replacement was attempted."
               )
-          ]
-          for index, (old, new) in enumerate(changes):
-              if index == 0 and "var nativeFallbackReason:" in s:
-                  continue
-              if old not in s:
-                  if new in s:
-                      continue
-                  raise SystemExit("7Z diagnostics patch anchor not found; refusing partial patch.")
-              s = s.replace(old, new, 1)
-          p.write_text(s, encoding="utf-8")
+          print("7Z fallback diagnostics already exist; skipping duplicate patch.")
           PY
           ZIP_FILE="$(find . -maxdepth 1 -type f -name '*.zip' -print -quit)"
           test -n "$ZIP_FILE"
@@ -577,7 +570,7 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add "$ZIP_FILE"
           if ! git diff --cached --quiet; then
-            git commit -m "Record native 7Z fallback diagnostics in source"
+            git commit -m "Make native 7Z diagnostics workflow idempotent"
             git push origin HEAD:main
           fi
 
