@@ -1,0 +1,95 @@
+name: Release Startup Audit
+
+on:
+  push:
+    branches: [ main ]
+    paths:
+      - '归档优化整合源码-1.zip'
+      - '.github/workflows/release-startup-audit.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-startup-audit-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  release-audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Unpack the exact project source
+        shell: bash
+        run: |
+          set -euo pipefail
+          unzip -oq './归档优化整合源码-1.zip' -d .
+          test -f app/build.gradle.kts
+          test -f app/proguard-rules.pro
+          test -f app/src/main/AndroidManifest.xml
+          test -f gradle/wrapper/gradle-wrapper.properties
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Verify and prepare Gradle
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd /tmp
+          curl --fail --location --silent --show-error https://services.gradle.org/distributions/gradle-9.6.1-bin.zip --output gradle-9.6.1-bin.zip
+          curl --fail --location --silent --show-error https://services.gradle.org/distributions/gradle-9.6.1-bin.zip.sha256 --output gradle-9.6.1-bin.zip.sha256
+          echo "$(tr -d '[:space:]' < gradle-9.6.1-bin.zip.sha256)  gradle-9.6.1-bin.zip" | sha256sum --check
+          unzip -q gradle-9.6.1-bin.zip
+          cd "$GITHUB_WORKSPACE"
+          /tmp/gradle-9.6.1/bin/gradle wrapper --gradle-version 9.6.1 --distribution-type bin
+          chmod +x ./gradlew
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Prepare CI signing key
+        shell: bash
+        run: |
+          keytool -genkeypair -v -keystore debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+
+      - name: Build the real minified Release variant
+        env:
+          GRADLE_OPTS: -Xmx4096m -Dfile.encoding=UTF-8
+        shell: bash
+        run: |
+          set -o pipefail
+          ./gradlew :app:assembleRelease --stacktrace --info \
+            -Pandroid.injected.signing.store.file="$PWD/debug.keystore" \
+            -Pandroid.injected.signing.store.password="android" \
+            -Pandroid.injected.signing.key.alias="androiddebugkey" \
+            -Pandroid.injected.signing.key.password="android" 2>&1 | tee release-build.log
+
+      - name: Collect R8, manifest, and packaging evidence
+        if: always()
+        shell: bash
+        run: |
+          mkdir -p release-audit-output
+          cp release-build.log release-audit-output/ 2>/dev/null || true
+          for path in app/build/outputs/mapping/release app/build/outputs/apk/release app/build/intermediates/merged_manifest/release app/build/intermediates/merged_manifests/release; do
+            if [[ -e "$path" ]]; then
+              mkdir -p "release-audit-output/$(dirname "$path")"
+              cp -a "$path" "release-audit-output/$(dirname "$path")/"
+            fi
+          done
+          find app/build -type f \( -name 'AndroidManifest.xml' -o -name 'configuration.txt' -o -name 'mapping.txt' -o -name 'seeds.txt' -o -name 'usage.txt' -o -name 'resources.txt' \) -print > release-audit-output/file-index.txt 2>/dev/null || true
+          if [[ -f app/build/outputs/apk/release/app-release.apk ]]; then
+            sha256sum app/build/outputs/apk/release/app-release.apk > release-audit-output/release-apk.sha256
+          fi
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: release-startup-audit-evidence
+          path: release-audit-output/**
+          if-no-files-found: warn
+          retention-days: 14
