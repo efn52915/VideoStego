@@ -94,7 +94,7 @@ jobs:
                 ;;
               G_keep_workmanager_workers)
                 sed -i 's/isShrinkResources = true/isShrinkResources = false/' app/build.gradle.kts
-                printf '\n# Diagnostic: WorkManager instantiates Worker subclasses by stored class name.\n-keep class * extends androidx.work.ListenableWorker { *; }\n-printusage "$GITHUB_WORKSPACE/release-comparison/G_removed-classes.txt"\n-printseeds "$GITHUB_WORKSPACE/release-comparison/G_kept-seeds.txt"\n-printconfiguration "$GITHUB_WORKSPACE/release-comparison/G_effective-r8-rules.txt"\n' >> app/proguard-rules.pro
+                printf '\n# Diagnostic: WorkManager instantiates Worker subclasses by stored class name.\n-keep class * extends androidx.work.ListenableWorker { *; }\n-printusage "%s"\n-printseeds "%s"\n-printconfiguration "%s"\n' "$GITHUB_WORKSPACE/release-comparison/G_removed-classes.txt" "$GITHUB_WORKSPACE/release-comparison/G_kept-seeds.txt" "$GITHUB_WORKSPACE/release-comparison/G_effective-r8-rules.txt" >> app/proguard-rules.pro
                 ;;
             esac
             ./gradlew :app:assembleRelease --stacktrace --no-daemon \
