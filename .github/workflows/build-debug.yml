@@ -28,7 +28,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          ZIP_FILE="$(find . -maxdepth 1 -type f -name '*.zip' -print -quit)"
+          ZIP_FILE="./归档优化整合源码-1.zip"
           if [[ -z "$ZIP_FILE" ]]; then
             echo "No project ZIP file found."
             exit 1
@@ -64,12 +64,14 @@ jobs:
               settings.pluginManagement.repositories {
                   maven { name = "GoogleMavenCentralMirror"; url = uri(centralMirror) }
               }
-          }
-          gradle.beforeProject { project ->
-              project.buildscript.repositories {
+              settings.dependencyResolutionManagement.repositories {
                   maven { name = "GoogleMavenCentralMirror"; url = uri(centralMirror) }
               }
-              project.repositories {
+          }
+          gradle.beforeProject { project ->
+              // buildscript repositories are separate from project dependency repositories.
+              // Never add project.repositories here: the project uses FAIL_ON_PROJECT_REPOS.
+              project.buildscript.repositories {
                   maven { name = "GoogleMavenCentralMirror"; url = uri(centralMirror) }
               }
           }
@@ -91,7 +93,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          ZIP_FILE="$(find . -maxdepth 1 -type f -name '*.zip' -print -quit)"
+          ZIP_FILE="./归档优化整合源码-1.zip"
           python3 - <<'PY'
           from pathlib import Path
           p = Path("app/build.gradle.kts")
@@ -129,13 +131,6 @@ jobs:
           rm -f "$ZIP_FILE.tmp"
           zip -qr "$ZIP_FILE.tmp" . -x "./.git/*" "./.github/*" "./*.zip" "./*.zip.tmp"
           mv "$ZIP_FILE.tmp" "$ZIP_FILE"
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add "$ZIP_FILE"
-          if ! git diff --cached --quiet; then
-            git commit -m "Fix Release PDF and crypto dependencies [skip ci]"
-            git push origin HEAD:main
-          fi
 
       - name: Add RAR extraction regression tests
         shell: bash
@@ -242,14 +237,7 @@ jobs:
                       archive.write(path, path.relative_to(root))
           os.replace(temp, zip_file)
           PY
-          ZIP_FILE="$(find . -maxdepth 1 -type f -name '*.zip' -print -quit)"
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add "$ZIP_FILE"
-          if ! git diff --cached --quiet; then
-            git commit -m "Add RAR extraction regression coverage [skip ci]"
-            git push origin HEAD:main
-          fi
+          ZIP_FILE="./归档优化整合源码-1.zip"
 
       - name: Add ZIP64 large-file and ARM64 device regression tests
         shell: bash
@@ -462,14 +450,7 @@ jobs:
                       archive.write(path, path.relative_to("."))
           os.replace(temp, zip_file)
           PY
-          ZIP_FILE="$(find . -maxdepth 1 -type f -name '*.zip' -print -quit)"
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add "$ZIP_FILE"
-          if ! git diff --cached --quiet; then
-            git commit -m "Add ZIP64 boundary and ARM64 device smoke tests [skip ci]"
-            git push origin HEAD:main
-          fi
+          ZIP_FILE="./归档优化整合源码-1.zip"
 
       - name: Inject device speed benchmark into complete source
         shell: bash
@@ -477,7 +458,7 @@ jobs:
           set -euo pipefail
           mkdir -p app/src/androidTest/java/com/example/videostego/archive
           cp .github/benchmarks/ArchiveSpeedBenchmarkDeviceTest.kt app/src/androidTest/java/com/example/videostego/archive/
-          ZIP_FILE="$(find . -maxdepth 1 -type f -name '*.zip' -print -quit)"
+          ZIP_FILE="./归档优化整合源码-1.zip"
           test -n "$ZIP_FILE"
           python3 - <<'PY'
           from pathlib import Path
@@ -490,13 +471,6 @@ jobs:
                       archive.write(item, item.relative_to("."))
           os.replace(temp, source_zip)
           PY
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add "$ZIP_FILE"
-          if ! git diff --cached --quiet; then
-            git commit -m "Include real-device archive speed benchmark [skip ci]"
-            git push origin HEAD:main
-          fi
 
       - name: Inject in-app archive speed benchmark
         shell: bash
@@ -524,7 +498,7 @@ jobs:
               s = s.replace(branch, row, 1)
           p.write_text(s, encoding="utf-8")
           PY
-          ZIP_FILE="$(find . -maxdepth 1 -type f -name '*.zip' -print -quit)"
+          ZIP_FILE="./归档优化整合源码-1.zip"
           test -n "$ZIP_FILE"
           python3 - <<'PY'
           from pathlib import Path
@@ -537,13 +511,6 @@ jobs:
                       archive.write(item, item.relative_to("."))
           os.replace(temp, source_zip)
           PY
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add "$ZIP_FILE"
-          if ! git diff --cached --quiet; then
-            git commit -m "Add in-app archive speed benchmark [skip ci]"
-            git push origin HEAD:main
-          fi
 
       - name: Verify native 7Z fallback diagnostics in complete source
         shell: bash
@@ -570,7 +537,7 @@ jobs:
               )
           print("7Z fallback diagnostics already exist; skipping duplicate patch.")
           PY
-          ZIP_FILE="$(find . -maxdepth 1 -type f -name '*.zip' -print -quit)"
+          ZIP_FILE="./归档优化整合源码-1.zip"
           test -n "$ZIP_FILE"
           python3 - <<'PY'
           from pathlib import Path
@@ -583,13 +550,6 @@ jobs:
                       archive.write(item, item.relative_to("."))
           os.replace(temp, source_zip)
           PY
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add "$ZIP_FILE"
-          if ! git diff --cached --quiet; then
-            git commit -m "Make native 7Z diagnostics workflow idempotent"
-            git push origin HEAD:main
-          fi
 
       - name: Add background benchmark service, exact 7Z eligibility reasons, and scan timing
         shell: bash
@@ -751,15 +711,8 @@ jobs:
                       archive.write(item, item.relative_to("."))
           os.replace(temp, source_zip)
           PY
-          ZIP_FILE="$(find . -maxdepth 1 -type f -name '*.zip' -print -quit)"
+          ZIP_FILE="./归档优化整合源码-1.zip"
           test -n "$ZIP_FILE"
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add "$ZIP_FILE"
-          if ! git diff --cached --quiet; then
-            git commit -m "Add benchmark background execution and detailed diagnostics [skip ci]"
-            git push origin HEAD:main
-          fi
 
       - name: Apply integrated benchmark controls and repack source
         shell: bash
@@ -767,30 +720,16 @@ jobs:
           set -euo pipefail
           echo "Applying the current integrated benchmark-control script (small warm-up dataset enabled)"
           python3 .github/benchmarks/apply-benchmark-controls.py
-          ZIP_FILE="$(find . -maxdepth 1 -type f -name '*.zip' -print -quit)"
+          ZIP_FILE="./归档优化整合源码-1.zip"
           test -n "$ZIP_FILE"
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add "$ZIP_FILE"
-          if ! git diff --cached --quiet; then
-            git commit -m "Integrate benchmark cancellation and timing controls [skip ci]"
-            git push origin HEAD:main
-          fi
 
       - name: Apply structured archive scan timing callbacks
         shell: bash
         run: |
           set -euo pipefail
           python3 .github/benchmarks/apply-structured-scan-timing.py
-          ZIP_FILE="$(find . -maxdepth 1 -type f -name '*.zip' -print -quit)"
+          ZIP_FILE="./归档优化整合源码-1.zip"
           test -n "$ZIP_FILE"
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add "$ZIP_FILE"
-          if ! git diff --cached --quiet; then
-            git commit -m "Measure archive scan time with explicit callbacks [skip ci]"
-            git push origin HEAD:main
-          fi
 
       - name: Move benchmark execution and cancellation into foreground service
         shell: bash
@@ -798,7 +737,7 @@ jobs:
           set -euo pipefail
           python3 .github/benchmarks/apply-service-owned-benchmark.py
           python3 .github/benchmarks/optimize-parallel-codec-buffers.py
-          ZIP_FILE="$(find . -maxdepth 1 -type f -name '*.zip' -print -quit)"
+          ZIP_FILE="./归档优化整合源码-1.zip"
           test -n "$ZIP_FILE"
           python3 - <<'PY'
           from pathlib import Path
@@ -814,13 +753,6 @@ jobs:
               bad = archive.testzip()
               if bad: raise SystemExit(f"Source ZIP integrity failure: {bad}")
           PY
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add "$ZIP_FILE"
-          if ! git diff --cached --quiet; then
-            git commit -m "Move archive benchmark worker into foreground service [skip ci]"
-            git push origin HEAD:main
-          fi
 
       - name: Apply final second-phase archive optimization, repack source, and benchmark recovery
         shell: bash
@@ -828,23 +760,8 @@ jobs:
           set -euo pipefail
           python3 .github/benchmarks/apply-benchmark-crash-cleanup.py
           python3 .github/benchmarks/optimize-tar-codec-parallelism.py
-          ZIP_FILE="$(find . -maxdepth 1 -type f -name '*.zip' -print -quit)"
+          ZIP_FILE="./归档优化整合源码-1.zip"
           test -n "$ZIP_FILE"
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add "$ZIP_FILE"
-          if ! git diff --cached --quiet; then
-            git commit -m "Apply benchmark recovery and TAR codec optimization [skip ci]"
-            git push origin HEAD:main
-          fi
-
-      - name: Upload current complete source ZIP for next-stage review
-        uses: actions/upload-artifact@v4
-        with:
-          name: project-source-zip
-          path: ${{ steps.unpack.outputs.zip_file }}
-          if-no-files-found: error
-          retention-days: 7
 
       - name: Install archive interoperability tools
         shell: bash
@@ -892,78 +809,85 @@ jobs:
           elif fixed not in source:
               raise SystemExit("目标测试行与预期不符，停止同步，避免误改源码")
 
+          # Remove a machine-specific Gradle cache repository from the portable project.
+          settings_path = root / "settings.gradle.kts"
+          settings_text = settings_path.read_text(encoding="utf-8")
+          settings_text = settings_text.replace(
+              '        maven { url = uri("/data/local/tmp/aether-scratch/.gradle/caches/modules-2/files-2.1/com.android.tools.build/gradle/9.3.1") }\n',
+              ""
+          )
+          if "/data/local/tmp/aether-scratch" in settings_text:
+              raise SystemExit("Machine-specific Gradle repository path remains in settings.gradle.kts")
+          settings_path.write_text(settings_text, encoding="utf-8")
+
+          # Regenerate checksums and package portable source only. Gradle caches/build outputs are not source.
           sums = root / "SOURCE_SHA256SUMS.txt"
-          if sums.exists():
-              lines = sums.read_text(encoding="utf-8").splitlines()
-              digest = hashlib.sha256(test_path.read_bytes()).hexdigest()
-              prefix = "./" + test_rel
-              found = False
-              for i, line in enumerate(lines):
-                  if line.endswith("  " + prefix):
-                      lines[i] = digest + "  " + prefix
-                      found = True
-                      break
-              if not found:
-                  lines.append(digest + "  " + prefix)
-              sums.write_text("\n".join(lines) + "\n", encoding="utf-8")
+          excluded_dirs = {".git", ".github", ".gradle", ".idea", "build"}
+          def include_source(path):
+              if any(part in excluded_dirs for part in path.parts):
+                  return False
+              if path.name in {"local.properties", ".DS_Store"}:
+                  return False
+              if path.suffix.lower() in {".iml", ".apk", ".aab"}:
+                  return False
+              return True
 
           archives = list(root.glob("*.zip"))
-          if len(archives) != 1:
-              raise SystemExit(f"预期根目录只有一个项目 ZIP，实际找到 {len(archives)} 个")
+          if len(archives) != 1 or archives[0].name != "归档优化整合源码-1.zip":
+              raise SystemExit(f"必须且只能存在归档优化整合源码-1.zip，实际：{[p.name for p in archives]}")
           archive = archives[0]
           temp = archive.with_suffix(archive.suffix + ".tmp")
+          source_files = sorted(
+              path for path in root.rglob("*")
+              if path.is_file() and path not in (archive, temp, sums) and include_source(path)
+          )
+          manifest_lines = [
+              hashlib.sha256(path.read_bytes()).hexdigest() + "  ./" + path.relative_to(root).as_posix()
+              for path in source_files
+          ]
+          sums.write_text("\n".join(manifest_lines) + "\n", encoding="utf-8")
+
           with zipfile.ZipFile(temp, "w", zipfile.ZIP_DEFLATED) as out:
-              for path in root.rglob("*"):
-                  if not path.is_file() or path in (archive, temp):
-                      continue
-                  if ".git" in path.parts or ".github" in path.parts:
-                      continue
-                  out.write(path, path.relative_to(root))
+              for path in sorted(root.rglob("*")):
+                  if path.is_file() and path not in (archive, temp) and include_source(path):
+                      out.write(path, path.relative_to(root))
           with zipfile.ZipFile(temp) as check:
               bad = check.testzip()
               if bad:
                   raise SystemExit(f"ZIP 完整性检查失败：{bad}")
+              names = check.namelist()
+              if any(part in excluded_dirs for name in names for part in Path(name).parts):
+                  raise SystemExit("源码 ZIP 意外包含缓存或构建输出")
+              if "SOURCE_SHA256SUMS.txt" not in names:
+                  raise SystemExit("源码 ZIP 缺少 SHA-256 清单")
           os.replace(temp, archive)
-          print(f"已修正并重新打包：{archive}")
+          for line in sums.read_text(encoding="utf-8").splitlines():
+              digest, rel = line.split("  ", 1)
+              source = root / rel.removeprefix("./")
+              if hashlib.sha256(source.read_bytes()).hexdigest() != digest:
+                  raise SystemExit(f"SHA-256 清单验证失败：{rel}")
+          print(f"已修正、去除构建缓存并重新打包：{archive}（{len(manifest_lines) + 1} 个文件）")
           PY
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          ZIP_FILE="$(find . -maxdepth 1 -type f -name '*.zip' -print -quit)"
-          git add "$ZIP_FILE"
-          if ! git diff --cached --quiet; then
-            git commit -m "Sync corrected archive benchmark test source [skip ci]"
-            git push origin HEAD:main
-          fi
 
-      - name: Fix archive benchmark dialog progress and cancellation state
+      - name: Commit the single audited source package
         shell: bash
         run: |
           set -euo pipefail
-          python3 .github/benchmarks/fix-archive-benchmark-ui.py
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          ZIP_FILE="$(find . -maxdepth 1 -type f -name '*.zip' -print -quit)"
-          git add "$ZIP_FILE"
+          git add "归档优化整合源码-1.zip"
           if ! git diff --cached --quiet; then
-            git commit -m "Fix archive benchmark dialog progress and cancellation [skip ci]"
+            git commit -m "Apply audited archive source fixes [skip ci]"
             git push origin HEAD:main
           fi
 
-      - name: Build diagnostic Release without code or resource shrinking
-        shell: bash
-        run: |
-          set -euo pipefail
-          python3 - <<'PY'
-          from pathlib import Path
-          p = Path("app/build.gradle.kts")
-          s = p.read_text(encoding="utf-8")
-          if s.count("isMinifyEnabled = true") != 1 or s.count("isShrinkResources = true") != 1:
-              raise SystemExit("Release 压缩设置数量与预期不符，停止构建，避免误改")
-          s = s.replace("isMinifyEnabled = true", "isMinifyEnabled = false", 1)
-          s = s.replace("isShrinkResources = true", "isShrinkResources = false", 1)
-          p.write_text(s, encoding="utf-8")
-          print("本次诊断仅关闭 Release 代码压缩和资源压缩；签名及其他设置保持不变。")
-          PY
+      - name: Upload final source package used by this build
+        uses: actions/upload-artifact@v4
+        with:
+          name: project-source-zip
+          path: 归档优化整合源码-1.zip
+          if-no-files-found: error
+          retention-days: 7
 
       - name: Run archive tests and build all APKs in one Gradle session
         env:
