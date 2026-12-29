@@ -109,7 +109,7 @@ parallel_source = parallel_path.read_text(encoding="utf-8")
 # final synchronization step. Keep exactly one complete definition.
 import re
 helper_pattern = re.compile(
-    r"(?ms)^    private fun checkActiveIo\\(\\) \\{\\n.*?^    \\}\\n"
+    r"(?ms)^    private fun checkActiveIo\(\) \{\n.*?^    \}\n"
 )
 helper_matches = list(helper_pattern.finditer(parallel_source))
 if len(helper_matches) > 1:
