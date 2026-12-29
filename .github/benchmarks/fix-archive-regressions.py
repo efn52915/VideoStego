@@ -71,7 +71,6 @@ replace_once(
 
 parallel = "app/src/main/java/com/example/videostego/archive/ParallelMemberCompressorOutputStream.kt"
 for old, new, label in [
-    ("        checkActive()\n        var cursor = offset", "        checkActiveIo()\n        var cursor = offset", "parallel stream write cancellation"),
     ("            checkActive()\n            val copy = minOf(remaining, chunk.size - used)", "            checkActiveIo()\n            val copy = minOf(remaining, chunk.size - used)", "parallel stream chunk cancellation"),
     ("        checkActive()\n        if (used > 0) submitChunk()", "        checkActiveIo()\n        if (used > 0) submitChunk()", "parallel stream flush cancellation"),
     ("        checkActive()\n    }\n\n    private fun submitChunk()", "        checkActiveIo()\n    }\n\n    private fun submitChunk()", "parallel stream writable guard"),
