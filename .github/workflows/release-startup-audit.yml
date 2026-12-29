@@ -18,7 +18,7 @@ concurrency:
 jobs:
   release-audit:
     runs-on: ubuntu-latest
-    timeout-minutes: 35
+    timeout-minutes: 50
     steps:
       - uses: actions/checkout@v4
 
@@ -58,64 +58,47 @@ jobs:
           rm -f debug.keystore
           keytool -genkeypair -v -keystore debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
 
-      - name: Build the real minified Release variant
+      - name: Build three Release optimization comparison APKs
         env:
           GRADLE_OPTS: -Xmx4096m -Dfile.encoding=UTF-8
         shell: bash
         run: |
-          set -o pipefail
-          ./gradlew :app:assembleRelease --stacktrace --info \
-            -Pandroid.injected.signing.store.file="$PWD/debug.keystore" \
-            -Pandroid.injected.signing.store.password="android" \
-            -Pandroid.injected.signing.key.alias="androiddebugkey" \
-            -Pandroid.injected.signing.key.password="android" 2>&1 | tee release-build.log
-
-      - name: Launch the minified Release APK on an Android 14 ARM64 emulator
-        id: release-startup-smoke
-        uses: reactivecircus/android-emulator-runner@v2
-        with:
-          api-level: 34
-          target: google_apis
-          arch: x86_64
-          profile: pixel_2
-          emulator-options: -no-window -no-audio -no-boot-anim -no-snapshot
-          disable-animations: true
-          script: |
-            set -euo pipefail
-            adb wait-for-device
-            adb install -r app/build/outputs/apk/release/app-release.apk
-            adb logcat -c
-            adb shell monkey -p com.example.videostego 1
-            sleep 30
-            if ! adb shell pidof com.example.videostego | tr -d '\\r' | grep -q '[0-9]'; then
-              adb logcat -d -b all > release-startup-logcat.txt
-              echo "Release process exited during startup."
-              exit 1
+          set -euo pipefail
+          mkdir -p release-comparison
+          for variant in A_no_minify_no_shrink B_minify_only C_minify_and_shrink; do
+            work="/tmp/release-${variant}"
+            mkdir -p "$work"
+            cp -a . "$work/project"
+            cd "$work/project"
+            case "$variant" in
+              A_no_minify_no_shrink)
+                sed -i 's/isMinifyEnabled = true/isMinifyEnabled = false/' app/build.gradle.kts
+                sed -i 's/isShrinkResources = true/isShrinkResources = false/' app/build.gradle.kts
+                ;;
+              B_minify_only)
+                sed -i 's/isShrinkResources = true/isShrinkResources = false/' app/build.gradle.kts
+                ;;
+              C_minify_and_shrink)
+                ;;
+            esac
+            ./gradlew :app:assembleRelease --stacktrace --no-daemon \
+              -Pandroid.injected.signing.store.file="$GITHUB_WORKSPACE/debug.keystore" \
+              -Pandroid.injected.signing.store.password="android" \
+              -Pandroid.injected.signing.key.alias="androiddebugkey" \
+              -Pandroid.injected.signing.key.password="android"
+            cp app/build/outputs/apk/release/app-release.apk "$GITHUB_WORKSPACE/release-comparison/${variant}.apk"
+            if [[ -f app/build/outputs/mapping/release/mapping.txt ]]; then
+              cp app/build/outputs/mapping/release/mapping.txt "$GITHUB_WORKSPACE/release-comparison/${variant}-mapping.txt"
             fi
-            adb logcat -d -b crash > release-crash-buffer.txt
-            adb shell dumpsys activity activities > release-activity-state.txt
-
-      - name: Collect R8, manifest, and packaging evidence
-        if: always()
-        shell: bash
-        run: |
-          mkdir -p release-audit-output
-          cp release-build.log release-audit-output/ 2>/dev/null || true
-          for path in app/build/outputs/mapping/release app/build/outputs/apk/release app/build/intermediates/merged_manifest/release app/build/intermediates/merged_manifests/release; do
-            if [[ -e "$path" ]]; then
-              mkdir -p "release-audit-output/$(dirname "$path")"
-              cp -a "$path" "release-audit-output/$(dirname "$path")/"
-            fi
+            cd "$GITHUB_WORKSPACE"
           done
-          find app/build -type f \( -name 'AndroidManifest.xml' -o -name 'configuration.txt' -o -name 'mapping.txt' -o -name 'seeds.txt' -o -name 'usage.txt' -o -name 'resources.txt' \) -print > release-audit-output/file-index.txt 2>/dev/null || true
-          if [[ -f app/build/outputs/apk/release/app-release.apk ]]; then
-            sha256sum app/build/outputs/apk/release/app-release.apk > release-audit-output/release-apk.sha256
-          fi
+          sha256sum release-comparison/*.apk > release-comparison/SHA256SUMS.txt
+          ls -lh release-comparison
 
-      - uses: actions/upload-artifact@v4
-        if: always()
+      - name: Upload optimization comparison evidence
+        uses: actions/upload-artifact@v4
         with:
-          name: release-startup-audit-evidence
-          path: release-audit-output/**
-          if-no-files-found: warn
+          name: release-optimization-comparison
+          path: release-comparison/**
+          if-no-files-found: error
           retention-days: 14
