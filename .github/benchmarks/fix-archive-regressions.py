@@ -94,7 +94,7 @@ for old, new, label in [
     replace_once(parallel, old, new, label)
 
 insert_anchor = "    private fun ensureWritable() {"
-insert = """    private fun checkActiveIo() {
+helper = """    private fun checkActiveIo() {
         try {
             checkActive()
         } catch (error: InterruptedException) {
@@ -102,8 +102,18 @@ insert = """    private fun checkActiveIo() {
         }
     }
 
-    private fun ensureWritable() {"""
-replace_once(parallel, insert_anchor, insert, "parallel stream cancellation exception normalization")
+"""
+parallel_path = ROOT / parallel
+parallel_source = parallel_path.read_text(encoding="utf-8")
+if "    private fun checkActiveIo() {" in parallel_source:
+    print("parallel stream cancellation exception normalization: already patched")
+else:
+    if insert_anchor not in parallel_source:
+        raise SystemExit("Unexpected source anchor in " + parallel + ": parallel stream cancellation exception normalization")
+    parallel_source = parallel_source.replace(insert_anchor, helper + insert_anchor, 1)
+    parallel_path.write_text(parallel_source, encoding="utf-8")
+    CHANGES.append(parallel)
+    print("parallel stream cancellation exception normalization: patched")
 
 # Refresh checksums for every modified source file.
 manifest = ROOT / "SOURCE_SHA256SUMS.txt"
