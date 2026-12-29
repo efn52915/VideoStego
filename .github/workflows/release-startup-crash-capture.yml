@@ -72,7 +72,7 @@ jobs:
           }
       }
 
-  """
+          """
           s = s.replace(anchor, addition + anchor, 1)
           s = s.replace("        super.onCreate()\n", "        super.onCreate()\n        markStartupStage(this, \"onCreate-enter\")\n", 1)
           s = s.replace("        com.example.videostego.core.DevicePerformanceProfile.initialize(this)", "        markStartupStage(this, \"before-DevicePerformanceProfile\")\n        com.example.videostego.core.DevicePerformanceProfile.initialize(this)\n        markStartupStage(this, \"after-DevicePerformanceProfile\")", 1)
