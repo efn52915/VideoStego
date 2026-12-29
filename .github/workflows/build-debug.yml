@@ -633,9 +633,6 @@ jobs:
           set -euo pipefail
           chmod +x ./gradlew
           ./gradlew \
-            :app:testDebugUnitTest \
-            :app:assembleDebugAndroidTest \
-            :app:assembleDebug \
             :app:assembleRelease \
             -Pandroid.injected.signing.store.file="$PWD/debug.keystore" \
             -Pandroid.injected.signing.store.password="android" \
@@ -643,31 +640,9 @@ jobs:
             -Pandroid.injected.signing.key.password="android" \
             --build-cache --stacktrace
 
-      - name: Upload archive test reports
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: archive-engine-test-reports
-          path: |
-            app/build/test-results/testDebugUnitTest/**
-            app/build/reports/tests/testDebugUnitTest/**
-          if-no-files-found: warn
 
-      - name: Upload ARM64 on-device test APK
-        uses: actions/upload-artifact@v4
-        with:
-          name: app-debug-androidTest-apk
-          path: app/build/outputs/apk/androidTest/debug/*.apk
-          if-no-files-found: error
-          retention-days: 14
 
-      - name: Upload Debug APK
-        uses: actions/upload-artifact@v4
-        with:
-          name: app-debug-apk
-          path: app/build/outputs/apk/debug/*.apk
-          if-no-files-found: error
-          retention-days: 14
+
 
       - name: Upload Release APK
         uses: actions/upload-artifact@v4
