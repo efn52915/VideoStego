@@ -232,6 +232,16 @@ replace_once(
 
 
 replace_once(
+    "app/src/main/java/com/example/videostego/ArchiveTaskExecutor.kt",
+    """                detail.contains("正在检查中央目录") || detail.contains("正在确认归档目录") ||
+                    detail.contains("完整性校验") || detail.contains("正在校验") -> "verification" """,
+    """                detail.contains("正在检查中央目录") || detail.contains("正在确认归档目录") ||
+                    detail.contains("7Z 目录") || detail.contains("完整性校验") ||
+                    detail.contains("正在校验") -> "verification" """,
+    "7Z directory preflight is measured separately from extraction throughput"
+)
+
+replace_once(
     "app/src/main/java/com/example/videostego/FileManagerActivity.kt",
     """                        val displayPercent = when {
                             archiveFormat == com.example.videostego.archive.ArchiveFormat.ZIP -> countOrPercent.coerceIn(0, 99)
