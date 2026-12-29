@@ -19,6 +19,13 @@ def replace_once(rel, old, new, label):
     else:
         raise SystemExit(f"Unexpected source anchor in {rel}: {label}")
 
+replace_once(
+    "app/src/test/java/com/example/videostego/archive/ArchivePasswordRetryIntegrationTest.kt",
+    'assertTrue("wrong 7Z AES password/checksum ambiguity must be explained", failure?.message.orEmpty().contains("密码错误") || failure?.cause?.message.orEmpty().contains("密码错误"))',
+    'assertTrue("wrong 7Z AES password/checksum ambiguity must be explained: type=${failure?.javaClass?.name}, message=${failure?.message}, cause=${failure?.cause?.javaClass?.name}: ${failure?.cause?.message}", failure?.message.orEmpty().contains("密码错误") || failure?.cause?.message.orEmpty().contains("密码错误"))',
+    "7Z wrong-password failure diagnostics"
+)
+
 extractor = "app/src/main/java/com/example/videostego/archive/SevenZipArchiveExtractor.kt"
 encrypted_old = "activeSevenZipEntryEncrypted = entry.contentMethods.any { it.method.name.contains(\"AES\", ignoreCase = true) }"
 encrypted_intermediate = "activeSevenZipEntryEncrypted = entry.contentMethods.orEmpty().any { it.method.name.contains(\"AES\", ignoreCase = true) }"
