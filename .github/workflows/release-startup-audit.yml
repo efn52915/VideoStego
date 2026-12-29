@@ -70,6 +70,31 @@ jobs:
             -Pandroid.injected.signing.key.alias="androiddebugkey" \
             -Pandroid.injected.signing.key.password="android" 2>&1 | tee release-build.log
 
+      - name: Launch the minified Release APK on an Android 14 ARM64 emulator
+        id: release-startup-smoke
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: arm64-v8a
+          profile: pixel_2
+          emulator-options: -no-window -no-audio -no-boot-anim -no-snapshot -no-accel
+          disable-animations: true
+          script: |
+            set -euo pipefail
+            adb wait-for-device
+            adb install -r app/build/outputs/apk/release/app-release.apk
+            adb logcat -c
+            adb shell monkey -p com.example.videostego 1
+            sleep 30
+            if ! adb shell pidof com.example.videostego | tr -d '\\r' | grep -q '[0-9]'; then
+              adb logcat -d -b all > release-startup-logcat.txt
+              echo "Release process exited during startup."
+              exit 1
+            fi
+            adb logcat -d -b crash > release-crash-buffer.txt
+            adb shell dumpsys activity activities > release-activity-state.txt
+
       - name: Collect R8, manifest, and packaging evidence
         if: always()
         shell: bash
