@@ -222,7 +222,7 @@ replace_region(
 replace_once(
     "app/src/main/java/com/example/videostego/ArchiveTaskExecutor.kt",
     'detail.contains("正在确认归档目录") ||\n                    detail.contains("完整性校验")',
-    'detail.contains("正在确认归档目录") ||\n                    detail.contains("7Z 目录") ||\\n                    detail.contains("完整性校验")',
+    'detail.contains("正在确认归档目录") ||\n                    detail.contains("7Z 目录") ||\n                    detail.contains("完整性校验")',
     "7Z directory preflight is measured separately from extraction throughput"
 )
 
