@@ -899,7 +899,7 @@ replace_once(
 replace_once(
     "app/src/main/java/com/example/videostego/archive/RarArchiveExtractor.kt",
     "        if (archivePasswordProtected && integrityHint) {",
-    "        val headerFailure = text.contains(\\"header\\") || text.contains(\\"文件头\\")\n"
+    "        val headerFailure = text.contains(\"header\") || text.contains(\"文件头\")\n"
     "        if (integrityHint && (archivePasswordProtected || passwordProvided || headerFailure)) {",
     "classify RAR encrypted-header CRC failures before archive metadata is available"
 )
