@@ -260,6 +260,30 @@ replace_once(
     "selected archive import never treats entry count as percent"
 )
 
+replace_once(
+    "app/src/test/java/com/example/videostego/archive/SevenZipArchiveCreatorTest.kt",
+    """    fun selectiveExtractionProgressCountsSequentiallyConsumedSkippedEntries() {""",
+    """    fun selectiveExtractionProgressCountsOnlySelectedOutputBytes() {""",
+    "rename 7Z selective progress test to match output-byte semantics"
+)
+
+replace_once(
+    "app/src/test/java/com/example/videostego/archive/SevenZipArchiveCreatorTest.kt",
+    """            assertTrue("the skipped entry must still contribute to sequential decode progress", reports.isNotEmpty())
+            assertTrue("processed bytes must include the skipped entry", (reports.maxOrNull() ?: 0L) >= skipped.length() + selected.length())""",
+    """            assertTrue("selected extraction should report progress", reports.isNotEmpty())
+            assertEquals("progress must equal bytes written to selected output", selected.length(), reports.maxOrNull() ?: 0L)""",
+    "align 7Z selective progress assertion with bytes actually written"
+)
+
+replace_once(
+    "app/src/test/java/com/example/videostego/archive/SevenZipArchiveExtractorProgressTest.kt",
+    """        assertTrue(declaredTotals.all { it == selected.length() })""",
+    """        assertEquals(selected.length(), declaredTotals.last())
+        assertTrue(declaredTotals.all { it in 0L..selected.length() })""",
+    "allow unknown total during 7Z preflight and require resolved total before extraction"
+)
+
 test_path = ROOT / "app/src/test/java/com/example/videostego/archive/ParallelMemberCompressorOutputStreamTest.kt"
 test_source = test_path.read_text(encoding="utf-8")
 test_pattern = re.compile(
