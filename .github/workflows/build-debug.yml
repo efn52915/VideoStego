@@ -119,6 +119,12 @@ jobs:
           rule = "-keep class com.gemalto.jp2.** { *; }"
           if rule not in ps:
               pro.write_text(ps.rstrip() + "\n\n# Keep JNI entry points used by the optional PDF JPEG2000 decoder.\n" + rule + "\n")
+          work_rule = "-keep class androidx.work.impl.WorkDatabase_Impl { *; }"
+          if work_rule not in ps:
+              pro.write_text(pro.read_text().rstrip() + "\n\n# WorkManager instantiates this Room-generated database implementation by reflection.\n" + work_rule + "\n")
+          final_rules = pro.read_text()
+          if work_rule not in final_rules:
+              raise SystemExit("WorkManager database keep rule was not written; refusing to build.")
           PY
           # Repack the extracted project into the same repository ZIP; exclude GitHub metadata and the ZIP itself.
           rm -f "$ZIP_FILE.tmp"
