@@ -223,7 +223,7 @@ for old, new, label in [
     ("        checkActive()\n    }\n\n    private fun submitChunk()", "        checkActiveIo()\n    }\n\n    private fun submitChunk()", "parallel stream writable guard"),
     ("        checkActive()\n        // Apply back-pressure", "        checkActiveIo()\n        // Apply back-pressure", "parallel stream back-pressure cancellation"),
     ("            checkActive()\n            drainOne()", "            checkActiveIo()\n            drainOne()", "parallel stream drain cancellation"),
-    ("                checkActive()\n                try {\n                    completed = future.get", "                checkActiveIo()\n                try {\n                    completed = future.get", "parallel stream pending wait cancellation"),
+    ("                checkActiveIo()\n                try {\n                    completed = future.get", "                checkActive()\n                try {\n                    completed = future.get", "preserve pending future cancellation path"),
 ]:
     replace_once(parallel, old, new, label)
 
