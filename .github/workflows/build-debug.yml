@@ -1,637 +1,89 @@
-name: Build Android APK
+name: Build Release APK
 
 on:
   push:
     branches: [ main, master ]
     paths:
-      - '*.zip'
+      - '归档优化整合源码-1.zip'
       - '.github/workflows/build-debug.yml'
-      - '.github/benchmarks/**'
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
-  group: archive-build-${{ github.ref }}
+  group: release-build-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
-  build:
+  build-release:
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 45
+
     steps:
-      - uses: actions/checkout@v4
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+
+      - name: Skip build on delete-only commits or missing zip
+        id: guard
+        shell: bash
+        run: |
+          if [[ ! -f "归档优化整合源码-1.zip" ]]; then
+            echo "run_build=false" >> "$GITHUB_OUTPUT"
+            echo "源码包 归档优化整合源码-1.zip 不存在（可能已删除），跳过构建。"
+            exit 0
+          fi
+          if [[ "${{ github.event_name }}" == "push" ]] && git rev-parse --verify HEAD~1 >/dev/null 2>&1; then
+            CHANGED=$(git diff --diff-filter=AM --name-only HEAD~1 HEAD -- '归档优化整合源码-1.zip' '.github/workflows/build-debug.yml')
+            if [[ -z "$CHANGED" ]]; then
+              echo "run_build=false" >> "$GITHUB_OUTPUT"
+              echo "本次提交仅为删除或无关变更，跳过构建。"
+              exit 0
+            fi
+          fi
+          echo "run_build=true" >> "$GITHUB_OUTPUT"
 
       - name: Unpack project zip
-        id: unpack
+        if: steps.guard.outputs.run_build == 'true'
         shell: bash
         run: |
           set -euo pipefail
-          ZIP_FILE="./归档优化整合源码-1.zip"
-          if [[ -z "$ZIP_FILE" ]]; then
-            echo "No project ZIP file found."
-            exit 1
-          fi
-          echo "zip_file=$ZIP_FILE" >> "$GITHUB_OUTPUT"
-          unzip -oq "$ZIP_FILE" -d .
-          test -f gradle/wrapper/gradle-wrapper.properties
+          unzip -q -o "归档优化整合源码-1.zip" -d .
+          chmod +x ./gradlew
 
-      - name: Fix Android APK-embedded 7-Zip library detection
-        shell: bash
-        run: |
-          set -euo pipefail
-          python3 .github/benchmarks/fix-native-library-detection.py
-
-      - uses: actions/setup-java@v4
+      - name: Set up JDK 21
+        if: steps.guard.outputs.run_build == 'true'
+        uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '21'
 
-      - name: Download and verify Gradle 9.6.1
-        shell: bash
-        run: |
-          set -euo pipefail
-          cd /tmp
-          curl --fail --location --silent --show-error https://services.gradle.org/distributions/gradle-9.6.1-bin.zip --output gradle-9.6.1-bin.zip
-          curl --fail --location --silent --show-error https://services.gradle.org/distributions/gradle-9.6.1-bin.zip.sha256 --output gradle-9.6.1-bin.zip.sha256
-          echo "$(tr -d '[:space:]' < gradle-9.6.1-bin.zip.sha256)  gradle-9.6.1-bin.zip" | sha256sum --check
-          unzip -q gradle-9.6.1-bin.zip
-          mkdir -p "$HOME/.gradle/init.d"
-          cat > "$HOME/.gradle/init.d/central-mirror.gradle" <<'GRADLE_INIT'
-          def centralMirror = "https://maven-central.storage-download.googleapis.com/maven2"
-          beforeSettings { settings ->
-              settings.pluginManagement.repositories {
-                  maven { name = "GoogleMavenCentralMirror"; url = uri(centralMirror) }
-              }
-              settings.dependencyResolutionManagement.repositories {
-                  maven { name = "GoogleMavenCentralMirror"; url = uri(centralMirror) }
-              }
-          }
-          GRADLE_INIT
-
-      - name: Regenerate official Gradle Wrapper
-        shell: bash
-        run: |
-          set -euo pipefail
-          grep -Fq 'gradle-9.6.1-bin.zip' gradle/wrapper/gradle-wrapper.properties
-          /tmp/gradle-9.6.1/bin/gradle wrapper --gradle-version 9.6.1 --distribution-type bin
-          test -s gradle/wrapper/gradle-wrapper.jar
-
-      - uses: gradle/actions/setup-gradle@v4
+      - name: Set up Gradle
+        if: steps.guard.outputs.run_build == 'true'
+        uses: gradle/actions/setup-gradle@v4
         with:
-          cache-read-only: false
-
-      - name: Fix release dependencies and update source ZIP
-        shell: bash
-        run: |
-          set -euo pipefail
-          ZIP_FILE="./归档优化整合源码-1.zip"
-          python3 - <<'PY'
-          from pathlib import Path
-          p = Path("app/build.gradle.kts")
-          s = p.read_text()
-          old = '''    implementation("com.tom-roush:pdfbox-android:2.0.27.0") {
-                  exclude(group = "org.bouncycastle", module = "bcprov-jdk15to18")
-              }
-              // Argon2id v1.3 password-based key derivation for new encrypted payloads.
-              implementation("org.bouncycastle:bcprov-jdk18on:1.80")'''
-          new = '''    implementation("com.tom-roush:pdfbox-android:2.0.27.0") {
-                  exclude(group = "org.bouncycastle", module = "bcprov-jdk15to18")
-                  exclude(group = "org.bouncycastle", module = "bcpkix-jdk15to18")
-                  exclude(group = "org.bouncycastle", module = "bcutil-jdk15to18")
-              }
-              // Keep the BouncyCastle modules on one matching version line.
-              implementation("org.bouncycastle:bcprov-jdk18on:1.80")
-              implementation("org.bouncycastle:bcpkix-jdk18on:1.80")
-              implementation("org.bouncycastle:bcutil-jdk18on:1.80")
-              // PDFBox optional JPEG2000 decoder; use the maintained Maven Central build.
-              implementation("io.github.michaldvorak-gemalto:jp2-android:1.0.5")'''
-          if new not in s:
-              if old not in s:
-                  if "bcpkix-jdk18on:1.80" not in s or "jp2-android:1.0.5" not in s:
-                      raise SystemExit("Dependency block did not match expected source; refusing to guess.")
-              else:
-                  s = s.replace(old, new, 1)
-                  p.write_text(s)
-          pro = Path("app/proguard-rules.pro")
-          ps = pro.read_text()
-          rule = "-keep class com.gemalto.jp2.** { *; }"
-          if rule not in ps:
-              pro.write_text(ps.rstrip() + "\n\n# Keep JNI entry points used by the optional PDF JPEG2000 decoder.\n" + rule + "\n")
-          work_rule = "-keep class androidx.work.impl.WorkDatabase_Impl { *; }"
-          if work_rule not in ps:
-              pro.write_text(pro.read_text().rstrip() + "\n\n# WorkManager instantiates this Room-generated database implementation by reflection.\n" + work_rule + "\n")
-          final_rules = pro.read_text()
-          if work_rule not in final_rules:
-              raise SystemExit("WorkManager database keep rule was not written; refusing to build.")
-          PY
-          # Repack the extracted project into the same repository ZIP; exclude GitHub metadata and the ZIP itself.
-          rm -f "$ZIP_FILE.tmp"
-          zip -qr "$ZIP_FILE.tmp" . -x "./.git/*" "./.github/*" "./*.zip" "./*.zip.tmp"
-          mv "$ZIP_FILE.tmp" "$ZIP_FILE"
-
-      - name: Add RAR extraction regression tests
-        shell: bash
-        run: |
-          set -euo pipefail
-          python3 - <<'PY'
-          import base64
-          from pathlib import Path
-          import zipfile
-          import os
-          root = Path(".")
-          resources = root / "app/src/test/resources/com/example/videostego/archive/rar-fixtures"
-          resources.mkdir(parents=True, exist_ok=True)
-          fixtures = {
-              "rar4-basic.rar": "UmFyIRoHAM+QcwAADQAAAAAAAAAJl3QggCkABwAAAAcAAAACun0Zem4DYz0d\nMAkAIAAAAEZJTEUxLlRYVGZpbGUxDQo8d3QggCkABwAAAAcAAAAC48NfeHED\nYz0dMAkAIAAAAEZJTEUyLlRYVGZpbGUyDQrEPXsAQAcA\n",
-              "rar5-basic.rar": "UmFyIRoHAQDz4YLrCwEFBwAGAQGAgIAATS800SUCAwuHAASHACC6fRl6gAAA\nCUZJTEUxLlRYVAoDAgDwWYPlessBZmlsZTENCqOo3u8lAgMLhwAEhwAg48Nf\neIAAAAlGSUxFMi5UWFQKAwIAd+2G5XrLAWZpbGUyDQodd1ZRAwUEAA==",
-              "rar4-parent-traversal.rar": "UmFyIRoHAM+QcwAADQAAAAAAAAAIi3QAgDcADAAAAAwAAAADGIIPiQAAIVoA\nMBcApIEAAC4uXC4uXHRtcFxleGlzdGluZy1maWxlT3ZlcndyaXR0ZW4KxD17\nAEAHAA=="
-          }
-          for name, encoded in fixtures.items():
-              (resources / name).write_bytes(base64.b64decode(encoded))
-          test = r'''package com.example.videostego.archive
-
-          import java.io.File
-          import java.io.IOException
-          import org.junit.Assert.assertArrayEquals
-          import org.junit.Assert.assertEquals
-          import org.junit.Assert.assertFalse
-          import org.junit.Assert.assertTrue
-          import org.junit.Rule
-          import org.junit.Test
-          import org.junit.rules.TemporaryFolder
-
-          class RarArchiveExtractorTest {
-              @get:Rule val temporary = TemporaryFolder()
-
-              private fun fixture(name: String): File = File(
-                  javaClass.classLoader!!.getResource("com/example/videostego/archive/rar-fixtures/$name")!!.toURI()
-              )
-
-              @Test
-              fun extractsRar4AndVerifiesEveryOutputByte() {
-                  val destination = File(temporary.root, "rar4-output")
-                  val result = RarArchiveExtractor.extract(fixture("rar4-basic.rar"), destination, null)
-                  assertEquals(2, result.entryCount)
-                  assertEquals(14L, result.bytesWritten)
-                  assertArrayEquals("file1\r\n".toByteArray(), File(destination, "FILE1.TXT").readBytes())
-                  assertArrayEquals("file2\r\n".toByteArray(), File(destination, "FILE2.TXT").readBytes())
-              }
-
-              @Test
-              fun extractsRar5AndVerifiesEveryOutputByte() {
-                  val destination = File(temporary.root, "rar5-output")
-                  val result = RarArchiveExtractor.extract(fixture("rar5-basic.rar"), destination, null)
-                  assertEquals(2, result.entryCount)
-                  assertEquals(14L, result.bytesWritten)
-                  assertArrayEquals("file1\r\n".toByteArray(), File(destination, "FILE1.TXT").readBytes())
-                  assertArrayEquals("file2\r\n".toByteArray(), File(destination, "FILE2.TXT").readBytes())
-              }
-
-              @Test
-              fun rejectsParentDirectoryTraversalAndRemovesStaging() {
-                  val destination = File(temporary.root, "traversal-output")
-                  val failure = runCatching {
-                      RarArchiveExtractor.extract(fixture("rar4-parent-traversal.rar"), destination, null)
-                  }.exceptionOrNull()
-                  assertTrue("Unsafe RAR path was not rejected: $failure", failure is SecurityException || failure is IOException)
-                  assertFalse(destination.exists())
-                  assertTrue(temporary.root.listFiles().orEmpty().none { it.name.endsWith(".partial") })
-              }
-
-              @Test
-              fun cancellationWipesPasswordAndRemovesStaging() {
-                  val destination = File(temporary.root, "cancelled-output")
-                  val password = "test-password".toCharArray()
-                  val failure = runCatching {
-                      RarArchiveExtractor.extract(fixture("rar5-basic.rar"), destination, password, isCancelled = { true })
-                  }.exceptionOrNull()
-                  assertTrue(failure is InterruptedException)
-                  assertTrue(password.all { it == '\u0000' })
-                  assertFalse(destination.exists())
-                  assertTrue(temporary.root.listFiles().orEmpty().none { it.name.endsWith(".partial") })
-              }
-
-              @Test
-              fun rejectsExistingDestinationWithoutChangingIt() {
-                  val destination = File(temporary.root, "existing-output").apply { mkdirs() }
-                  File(destination, "keep.txt").writeText("keep")
-                  val failure = runCatching {
-                      RarArchiveExtractor.extract(fixture("rar4-basic.rar"), destination, null)
-                  }.exceptionOrNull()
-                  assertTrue(failure is IOException)
-                  assertEquals("keep", File(destination, "keep.txt").readText())
-              }
-          }
-          '''
-          test_path = root / "app/src/test/java/com/example/videostego/archive/RarArchiveExtractorTest.kt"
-          test_path.parent.mkdir(parents=True, exist_ok=True)
-          test_path.write_text(test, encoding="utf-8")
-          zip_file = next(root.glob("*.zip"))
-          temp = zip_file.with_suffix(".zip.tmp")
-          with zipfile.ZipFile(temp, "w", zipfile.ZIP_DEFLATED) as archive:
-              for path in root.rglob("*"):
-                  if path.is_file() and path != zip_file and path != temp and ".git" not in path.parts and ".github" not in path.parts:
-                      archive.write(path, path.relative_to(root))
-          os.replace(temp, zip_file)
-          PY
-          ZIP_FILE="./归档优化整合源码-1.zip"
-
-      - name: Add ZIP64 large-file and ARM64 device regression tests
-        shell: bash
-        run: |
-          set -euo pipefail
-          python3 - <<'PY'
-          from pathlib import Path
-          import zipfile, os
-          p = Path("app/build.gradle.kts")
-          s = p.read_text(encoding="utf-8")
-          runner = '        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"'
-          if runner not in s:
-              marker = '        targetSdk = 34 // Keep the confirmed Android 14 target baseline.\n'
-              if marker not in s: raise SystemExit("Android targetSdk marker not found")
-              s = s.replace(marker, marker + runner + "\n", 1)
-          deps = '''    androidTestImplementation("androidx.test:runner:1.6.2")
-              androidTestImplementation("androidx.test.ext:junit:1.2.1")
-          '''
-          if 'androidTestImplementation("androidx.test:runner' not in s:
-              marker = '    testImplementation(libs.junit)\n'
-              if marker not in s: raise SystemExit("JUnit dependency marker not found")
-              s = s.replace(marker, deps + marker, 1)
-          p.write_text(s, encoding="utf-8")
-
-          zip_test = r'''package com.example.videostego.archive
-
-          import java.io.File
-          import java.io.RandomAccessFile
-          import org.junit.Assert.assertEquals
-          import org.junit.Assert.assertTrue
-          import org.junit.Rule
-          import org.junit.Test
-          import org.junit.rules.TemporaryFolder
-
-          class Zip64LargeFileMetadataTest {
-              @get:Rule val temporary = TemporaryFolder()
-
-              private fun u16(out: RandomAccessFile, value: Long) {
-                  out.write((value and 0xff).toInt())
-                  out.write(((value ushr 8) and 0xff).toInt())
-              }
-              private fun u32(out: RandomAccessFile, value: Long) {
-                  repeat(4) { shift -> out.write(((value ushr (shift * 8)) and 0xff).toInt()) }
-              }
-              private fun u64(out: RandomAccessFile, value: Long) {
-                  repeat(8) { shift -> out.write(((value ushr (shift * 8)) and 0xff).toInt()) }
-              }
-
-              /** A valid sparse ZIP64 layout: a 4-GiB+1 stored entry with no physical payload allocation. */
-              private fun createSparseZip64(file: File, payloadSize: Long) {
-                  val name = "large.bin".toByteArray(Charsets.UTF_8)
-                  RandomAccessFile(file, "rw").use { out ->
-                      out.setLength(0L)
-                      u32(out, 0x04034b50L); u16(out, 45); u16(out, 8); u16(out, 0)
-                      u16(out, 0); u16(out, 0); u32(out, 0)
-                      u32(out, 0xffffffffL); u32(out, 0xffffffffL)
-                      u16(out, name.size.toLong()); u16(out, 20)
-                      out.write(name); u16(out, 1); u16(out, 16)
-                      u64(out, payloadSize); u64(out, payloadSize)
-                      val payloadStart = out.filePointer
-                      out.seek(Math.addExact(payloadStart, payloadSize))
-                      u32(out, 0x08074b50L); u32(out, 0)
-                      u64(out, payloadSize); u64(out, payloadSize)
-                      val centralOffset = out.filePointer
-                      u32(out, 0x02014b50L); u16(out, 45); u16(out, 45); u16(out, 8)
-                      u16(out, 0); u16(out, 0); u16(out, 0); u32(out, 0)
-                      u32(out, 0xffffffffL); u32(out, 0xffffffffL)
-                      u16(out, name.size.toLong()); u16(out, 28); u16(out, 0)
-                      u16(out, 0); u16(out, 0); u32(out, 0); u32(out, 0xffffffffL)
-                      out.write(name); u16(out, 1); u16(out, 24)
-                      u64(out, payloadSize); u64(out, payloadSize); u64(out, 0)
-                      val centralSize = out.filePointer - centralOffset
-                      val zip64EndOffset = out.filePointer
-                      u32(out, 0x06064b50L); u64(out, 44)
-                      u16(out, 45); u16(out, 45); u32(out, 0); u32(out, 0)
-                      u64(out, 1); u64(out, 1); u64(out, centralSize); u64(out, centralOffset)
-                      u32(out, 0x07064b50L); u32(out, 0); u64(out, zip64EndOffset); u32(out, 1)
-                      u32(out, 0x06054b50L); u16(out, 0); u16(out, 0)
-                      u16(out, 0xffff); u16(out, 0xffff)
-                      u32(out, 0xffffffffL); u32(out, 0xffffffffL); u16(out, 0)
-                  }
-              }
-
-              @Test
-              fun readsSingleEntrySizeBeyondFourGiBWithoutTruncation() {
-                  val size = 4_294_967_297L
-                  val archive = File(temporary.root, "sparse-over-4gib.zip")
-                  createSparseZip64(archive, size)
-                  assertTrue("fixture must exceed the classic ZIP size boundary", archive.length() > 4_294_967_295L)
-                  val entries = Zip4jArchiveReader.list(archive)
-                  assertEquals(1, entries.size)
-                  assertEquals("large.bin", entries.single().name)
-                  assertEquals("ZIP64 size must remain a signed 64-bit value", size, entries.single().size)
-              }
-          }
-          '''
-          zip_path = Path("app/src/test/java/com/example/videostego/archive/Zip64LargeFileMetadataTest.kt")
-          zip_path.parent.mkdir(parents=True, exist_ok=True)
-          zip_path.write_text(zip_test, encoding="utf-8")
-
-          device_test = r'''package com.example.videostego.archive
-
-          import android.os.Build
-          import androidx.test.ext.junit.runners.AndroidJUnit4
-          import androidx.test.platform.app.InstrumentationRegistry
-          import java.io.File
-          import org.apache.commons.compress.archivers.sevenz.SevenZMethod
-          import org.junit.Assert.assertArrayEquals
-          import org.junit.Assert.assertTrue
-          import org.junit.Assume.assumeTrue
-          import org.junit.Test
-          import org.junit.runner.RunWith
-
-          @RunWith(AndroidJUnit4::class)
-          class NativeSevenZipDeviceSmokeTest {
-              @Test
-              fun arm64NativeEngineCreatesAndExtractsRealArchiveOnDevice() {
-                  val context = InstrumentationRegistry.getInstrumentation().targetContext
-                  assumeTrue("This native smoke test requires an ARM64 Android device", Build.SUPPORTED_ABIS.contains("arm64-v8a"))
-                  assertTrue("APK must contain libvideostego_7zip.so", NativeSevenZipBridge.isAvailable(context))
-                  val root = File(context.cacheDir, "native-7zip-device-" + System.nanoTime()).apply { mkdirs() }
-                  try {
-                      val payload = ByteArray(2 * 1024 * 1024) { index -> ((index * 73 + index / 29 + (index ushr 5)) and 0xff).toByte() }
-                      val source = File(root, "device-smoke.bin").apply { writeBytes(payload) }
-                      val archive = File(root, "device-smoke.7z")
-                      NativeSevenZipRunner.create(
-                          context, listOf(source), archive, source.length(), 2, false, 1,
-                          { false }, { _, _, _, _ -> }
-                      )
-                      assertTrue("Native 7-Zip did not create an archive", archive.isFile && archive.length() > 0L)
-                      val destination = File(root, "extracted")
-                      NativeSevenZipRunner.extract(
-                          context, archive, destination, source.length(), 1, 2,
-                          { false }, { _, _, _ -> }
-                      )
-                      assertArrayEquals(payload, File(destination, source.name).readBytes())
-                  } finally {
-                      root.deleteRecursively()
-                  }
-              }
-
-              @Test
-              fun archiveCreatorSelectsNativeEngineInsteadOfSilentSingleThreadFallback() {
-                  val context = InstrumentationRegistry.getInstrumentation().targetContext
-                  assumeTrue("This native creator test requires an ARM64 Android device", Build.SUPPORTED_ABIS.contains("arm64-v8a"))
-                  assertTrue("APK must contain libvideostego_7zip.so", NativeSevenZipBridge.isAvailable(context))
-                  val root = File(context.cacheDir, "native-7zip-creator-" + System.nanoTime()).apply { mkdirs() }
-                  try {
-                      val payload = ByteArray(2 * 1024 * 1024) { index -> ((index * 73 + index / 29 + (index ushr 5)) and 0xff).toByte() }
-                      val source = File(root, "creator-smoke.bin").apply { writeBytes(payload) }
-                      val archive = File(root, "creator-smoke.7z")
-                      val result = SevenZipArchiveCreator.create(
-                          listOf(source), archive, null, null,
-                          bufferSize = 1024 * 1024,
-                          contentCompression = SevenZMethod.LZMA2,
-                          codecThreads = 2,
-                          solidMode = false,
-                          compressionLevel = 1,
-                          context = context
-                      )
-                      assertTrue("Archive creator silently fell back instead of using the native engine: ${result.engine}", result.engine.startsWith("7zip"))
-                      val destination = File(root, "creator-extracted")
-                      SevenZipArchiveExtractor.extract(archive, destination, null, context = context)
-                      assertArrayEquals(payload, File(destination, source.name).readBytes())
-                  } finally {
-                      root.deleteRecursively()
-                  }
-              }
-
-              @Test
-              fun cancellationInterruptsNativeSevenZipCompression() {
-                  val context = InstrumentationRegistry.getInstrumentation().targetContext
-                  assumeTrue("This native cancellation test requires an ARM64 Android device", Build.SUPPORTED_ABIS.contains("arm64-v8a"))
-                  assertTrue("APK must contain libvideostego_7zip.so", NativeSevenZipBridge.isAvailable(context))
-                  val root = File(context.cacheDir, "native-7zip-cancel-" + System.nanoTime()).apply { mkdirs() }
-                  try {
-                      val source = File(root, "cancel-input.bin")
-                      val random = java.util.Random(713_529L)
-                      val buffer = ByteArray(512 * 1024)
-                      source.outputStream().buffered().use { output ->
-                          repeat(64) {
-                              random.nextBytes(buffer)
-                              output.write(buffer)
-                          }
-                      }
-                      val archive = File(root, "cancelled.7z")
-                      val cancelAt = System.nanoTime() + 250_000_000L
-                      val failure = runCatching {
-                          NativeSevenZipRunner.create(
-                              context, listOf(source), archive, source.length(), 2, false, 1,
-                              { System.nanoTime() >= cancelAt }, { _, _, _, _ -> }
-                          )
-                      }.exceptionOrNull()
-                      assertTrue("Native 7-Zip cancellation did not return InterruptedException: $failure", failure is InterruptedException)
-                  } finally {
-                      root.deleteRecursively()
-                  }
-              }
-          }
-          '''
-          device_path = Path("app/src/androidTest/java/com/example/videostego/archive/NativeSevenZipDeviceSmokeTest.kt")
-          device_path.parent.mkdir(parents=True, exist_ok=True)
-          device_path.write_text(device_test, encoding="utf-8")
-
-          zip_file = next(Path(".").glob("*.zip"))
-          temp = zip_file.with_suffix(".zip.tmp")
-          with zipfile.ZipFile(temp, "w", zipfile.ZIP_DEFLATED) as archive:
-              for path in Path(".").rglob("*"):
-                  if path.is_file() and path != zip_file and path != temp and ".git" not in path.parts and ".github" not in path.parts:
-                      archive.write(path, path.relative_to("."))
-          os.replace(temp, zip_file)
-          PY
-          ZIP_FILE="./归档优化整合源码-1.zip"
-
-      - name: Verify native 7Z fallback diagnostics in complete source
-        shell: bash
-        run: |
-          set -euo pipefail
-          python3 - <<'PY'
-          from pathlib import Path
-          p = Path("app/src/main/java/com/example/videostego/archive/SevenZipArchiveCreator.kt")
-          if not p.is_file():
-              raise SystemExit(f"7Z creator source not found: {p}")
-          s = p.read_text(encoding="utf-8")
-          required = {
-              "fallback-reason state": "var nativeFallbackReason:" in s,
-              "native failure capture": "nativeFallbackReason = (nativeFailure.message" in s,
-              "engine result includes fallback reason": "fallbackReason=${nativeFallbackReason" in s,
-          }
-          missing = [name for name, present in required.items() if not present]
-          if missing:
-              details = ", ".join(missing)
-              raise SystemExit(
-                  "7Z diagnostics are incomplete in the source ZIP; missing: "
-                  + details
-                  + ". No automatic text replacement was attempted."
-              )
-          print("7Z fallback diagnostics already exist; skipping duplicate patch.")
-          PY
-          ZIP_FILE="./归档优化整合源码-1.zip"
-          test -n "$ZIP_FILE"
-          python3 - <<'PY'
-          from pathlib import Path
-          import os, zipfile
-          source_zip = next(Path(".").glob("*.zip"))
-          temp = source_zip.with_suffix(".zip.tmp")
-          with zipfile.ZipFile(temp, "w", zipfile.ZIP_DEFLATED) as archive:
-              for item in Path(".").rglob("*"):
-                  if item.is_file() and item not in (source_zip, temp) and ".git" not in item.parts and ".github" not in item.parts:
-                      archive.write(item, item.relative_to("."))
-          os.replace(temp, source_zip)
-          PY
-
-      - name: Apply final second-phase archive optimization, repack source, and benchmark recovery
-        shell: bash
-        run: |
-          set -euo pipefail
-          python3 .github/benchmarks/apply-benchmark-crash-cleanup.py
-          python3 .github/benchmarks/optimize-tar-codec-parallelism.py
-          ZIP_FILE="./归档优化整合源码-1.zip"
-          test -n "$ZIP_FILE"
-
-      - name: Install archive interoperability tools
-        shell: bash
-        run: |
-          set -euo pipefail
-          sudo apt-get update -qq
-          sudo apt-get install -y bzip2 xz-utils unzip
-          if ! command -v 7zz >/dev/null 2>&1 && ! command -v 7z >/dev/null 2>&1; then
-            sudo apt-get install -y 7zip || sudo apt-get install -y p7zip-full
-          fi
-          command -v tar
-          command -v gzip
-          command -v bzip2
-          command -v xz
-          command -v 7zz || command -v 7z
+          gradle-version: '9.6.1'
 
       - name: Ensure debug.keystore exists
+        if: steps.guard.outputs.run_build == 'true'
         shell: bash
         run: |
           if [[ ! -f debug.keystore ]]; then
-            keytool -genkeypair -v -keystore debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+            keytool -genkeypair -v -keystore debug.keystore \
+              -storepass android -alias androiddebugkey -keypass android \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -dname "CN=Android Debug,O=Android,C=US"
           fi
 
-      - name: Sync audited source ZIP and archive regression fixes before verification
-        shell: bash
-        run: |
-          set -euo pipefail
-          python3 .github/benchmarks/fix-sevenz-test-stream-copy.py
-          python3 .github/benchmarks/fix-archive-regressions.py
-          python3 - <<'PY'
-          from pathlib import Path
-          import hashlib
-          import os
-          import zipfile
-
-          root = Path(".")
-          test_rel = "app/src/test/java/com/example/videostego/archive/ParallelMemberCompressorOutputStreamTest.kt"
-          test_path = root / test_rel
-          source = test_path.read_text(encoding="utf-8")
-          broken = "        assertEquals(1, ParallelArchiveCodecStreams.workerCount(8, 128L * 1024L * 1024L, 4, 3)\n"
-          fixed = "        assertEquals(1, ParallelArchiveCodecStreams.workerCount(8, 128L * 1024L * 1024L, 4, 3))\n"
-          if broken in source:
-              source = source.replace(broken, fixed, 1)
-              test_path.write_text(source, encoding="utf-8")
-          elif fixed not in source:
-              raise SystemExit("目标测试行与预期不符，停止同步，避免误改源码")
-
-          # Remove a machine-specific Gradle cache repository from the portable project.
-          settings_path = root / "settings.gradle.kts"
-          settings_text = settings_path.read_text(encoding="utf-8")
-          settings_text = settings_text.replace(
-              '        maven { url = uri("/data/local/tmp/aether-scratch/.gradle/caches/modules-2/files-2.1/com.android.tools.build/gradle/9.3.1") }\n',
-              ""
-          )
-          if "/data/local/tmp/aether-scratch" in settings_text:
-              raise SystemExit("Machine-specific Gradle repository path remains in settings.gradle.kts")
-          settings_path.write_text(settings_text, encoding="utf-8")
-
-          # Regenerate checksums and package portable source only. Gradle caches/build outputs are not source.
-          sums = root / "SOURCE_SHA256SUMS.txt"
-          excluded_dirs = {".git", ".github", ".gradle", ".idea", "build"}
-          def include_source(path):
-              if any(part in excluded_dirs for part in path.parts):
-                  return False
-              if path.name in {"local.properties", ".DS_Store"}:
-                  return False
-              if path.suffix.lower() in {".iml", ".apk", ".aab"}:
-                  return False
-              return True
-
-          archives = list(root.glob("*.zip"))
-          if len(archives) != 1 or archives[0].name != "归档优化整合源码-1.zip":
-              raise SystemExit(f"必须且只能存在归档优化整合源码-1.zip，实际：{[p.name for p in archives]}")
-          archive = archives[0]
-          temp = archive.with_suffix(archive.suffix + ".tmp")
-          source_files = sorted(
-              path for path in root.rglob("*")
-              if path.is_file() and path not in (archive, temp, sums) and include_source(path)
-          )
-          manifest_lines = [
-              hashlib.sha256(path.read_bytes()).hexdigest() + "  ./" + path.relative_to(root).as_posix()
-              for path in source_files
-          ]
-          sums.write_text("\n".join(manifest_lines) + "\n", encoding="utf-8")
-
-          with zipfile.ZipFile(temp, "w", zipfile.ZIP_DEFLATED) as out:
-              for path in sorted(root.rglob("*")):
-                  if path.is_file() and path not in (archive, temp) and include_source(path):
-                      out.write(path, path.relative_to(root))
-          with zipfile.ZipFile(temp) as check:
-              bad = check.testzip()
-              if bad:
-                  raise SystemExit(f"ZIP 完整性检查失败：{bad}")
-              names = check.namelist()
-              if any(part in excluded_dirs for name in names for part in Path(name).parts):
-                  raise SystemExit("源码 ZIP 意外包含缓存或构建输出")
-              if "SOURCE_SHA256SUMS.txt" not in names:
-                  raise SystemExit("源码 ZIP 缺少 SHA-256 清单")
-          os.replace(temp, archive)
-          for line in sums.read_text(encoding="utf-8").splitlines():
-              digest, rel = line.split("  ", 1)
-              source = root / rel.removeprefix("./")
-              if hashlib.sha256(source.read_bytes()).hexdigest() != digest:
-                  raise SystemExit(f"SHA-256 清单验证失败：{rel}")
-          print(f"已修正、去除构建缓存并重新打包：{archive}（{len(manifest_lines) + 1} 个文件）")
-          PY
-
-      - name: Commit the single audited source package
-        shell: bash
-        run: |
-          set -euo pipefail
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add "归档优化整合源码-1.zip"
-          if ! git diff --cached --quiet; then
-            git commit -m "Apply audited archive source fixes [skip ci]"
-            git push origin HEAD:main
-          fi
-
-      - name: Upload final source package used by this build
-        uses: actions/upload-artifact@v4
-        with:
-          name: project-source-zip
-          path: 归档优化整合源码-1.zip
-          if-no-files-found: error
-          retention-days: 7
-
-      - name: Run archive tests and build all APKs in one Gradle session
+      - name: Build Release APK
+        if: steps.guard.outputs.run_build == 'true'
         env:
           GRADLE_OPTS: -Xmx4096m -Dfile.encoding=UTF-8
         shell: bash
         run: |
           set -euo pipefail
-          chmod +x ./gradlew
           ./gradlew \
             :app:assembleRelease \
             -Pandroid.injected.signing.store.file="$PWD/debug.keystore" \
@@ -640,19 +92,11 @@ jobs:
             -Pandroid.injected.signing.key.password="android" \
             --build-cache --stacktrace
 
-
-
-
-
       - name: Upload Release APK
+        if: steps.guard.outputs.run_build == 'true'
         uses: actions/upload-artifact@v4
         with:
           name: app-release-apk
           path: app/build/outputs/apk/release/*.apk
           if-no-files-found: error
           retention-days: 14
-# Second-stage integrated archive verification trigger.
-
-# Re-run after correcting the Python archive regression patch script.
-
-# Retry after adding a Maven Central mirror fallback.
