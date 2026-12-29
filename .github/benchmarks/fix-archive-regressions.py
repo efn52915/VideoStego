@@ -247,6 +247,16 @@ if len(test_matches) > 1:
 else:
     print("Parallel codec plaintext-cancellation regression test already exists exactly once")
 
+replace_once(
+    "app/src/test/java/com/example/videostego/archive/ParallelMemberCompressorOutputStreamTest.kt",
+    """        assertTrue("worker should still be waiting until released", returned.count == 1L)
+        release.countDown()""",
+    """        assertTrue("worker should still be waiting until released", returned.count == 1L)
+        Thread.interrupted()
+        release.countDown()""",
+    "clear caller interrupt before awaiting codec worker cleanup"
+)
+
 
 parallel = "app/src/main/java/com/example/videostego/archive/ParallelMemberCompressorOutputStream.kt"
 replace_once(
