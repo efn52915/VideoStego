@@ -108,23 +108,17 @@ replace_region(
 # decoded from skipped solid-stream entries remain in totalRead for safety.
 progress_path = ROOT / extractor
 progress_source = progress_path.read_text(encoding="utf-8")
-progress_outside = "                                totalRead = Math.addExact(totalRead, read.toLong())\n                                processedBytes = Math.addExact(processedBytes, read.toLong())\n                                if (chosen) {"
-progress_inside = "                                totalRead = Math.addExact(totalRead, read.toLong())\n                                if (chosen) {\n                                    processedBytes = Math.addExact(processedBytes, read.toLong())"
-progress_plain = "                                totalRead = Math.addExact(totalRead, read.toLong())\n                                if (chosen) {"
-if progress_outside in progress_source:
-    progress_source = progress_source.replace(progress_outside, progress_inside, 1)
+progress_inside = "                                totalRead = Math.addExact(totalRead, read.toLong())\\n                                if (chosen) {\\n                                    processedBytes = Math.addExact(processedBytes, read.toLong())"
+progress_outside = "                                totalRead = Math.addExact(totalRead, read.toLong())\\n                                processedBytes = Math.addExact(processedBytes, read.toLong())\\n                                if (chosen) {"
+if progress_inside in progress_source:
+    progress_source = progress_source.replace(progress_inside, progress_outside, 1)
     progress_path.write_text(progress_source, encoding="utf-8")
     CHANGES.append(extractor)
-    print("7Z selected-output progress accounting: moved counter inside selected branch")
-elif progress_inside in progress_source:
-    print("7Z selected-output progress accounting: already patched")
-elif progress_plain in progress_source:
-    progress_source = progress_source.replace(progress_plain, progress_inside, 1)
-    progress_path.write_text(progress_source, encoding="utf-8")
-    CHANGES.append(extractor)
-    print("7Z selected-output progress accounting: patched")
+    print("7Z sequential decode progress: restored skipped solid-stream bytes")
+elif progress_outside in progress_source:
+    print("7Z sequential decode progress: already counts skipped solid-stream bytes")
 else:
-    raise SystemExit("Unexpected source anchor in " + extractor + ": selected-output progress accounting")
+    raise SystemExit("Unexpected source anchor in " + extractor + ": sequential decode progress")
 
 replace_region(
     extractor,
