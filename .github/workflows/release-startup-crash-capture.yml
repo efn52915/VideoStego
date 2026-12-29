@@ -1,0 +1,131 @@
+name: Release Startup Crash Capture
+
+on:
+  push:
+    branches: [ main ]
+    paths:
+      - '.github/workflows/release-startup-crash-capture.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  crash-capture:
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+      - name: Unpack exact source
+        shell: bash
+        run: |
+          set -euo pipefail
+          unzip -oq './归档优化整合源码-1.zip' -d .
+          test -f app/build.gradle.kts
+          test -f app/proguard-rules.pro
+      - name: Add earliest startup crash capture
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("app/src/main/java/com/example/videostego/VideoStegoApplication.kt")
+          s = p.read_text()
+          anchor = "    override fun onCreate() {"
+          if s.count(anchor) != 1:
+              raise SystemExit("onCreate anchor mismatch; refusing partial patch")
+          addition = """    override fun attachBaseContext(base: android.content.Context) {
+          super.attachBaseContext(base)
+          installEarlyCrashLogger(base)
+          markStartupStage(base, "attachBaseContext-complete")
+      }
+
+      private fun appendStartupRecord(base: android.content.Context, message: String) {
+          val line = "${System.currentTimeMillis()} $message\\n"
+          runCatching {
+              File(base.filesDir, "startup-crash.txt").appendText(line)
+          }
+          runCatching {
+              val downloads = File(android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_DOWNLOADS), "隐匿文件管家启动崩溃.txt")
+              downloads.appendText(line)
+          }
+          android.util.Log.e("VideoStegoStartup", message)
+      }
+
+      private fun markStartupStage(base: android.content.Context, stage: String) {
+          appendStartupRecord(base, "STARTUP_STAGE=$stage")
+      }
+
+      private fun installEarlyCrashLogger(base: android.content.Context) {
+          appendStartupRecord(base, "EARLY_CRASH_HANDLER_INSTALLED")
+          val previous = Thread.getDefaultUncaughtExceptionHandler()
+          Thread.setDefaultUncaughtExceptionHandler { thread, throwable ->
+              val trace = java.io.StringWriter().also { writer ->
+                  throwable.printStackTrace(java.io.PrintWriter(writer))
+              }.toString()
+              appendStartupRecord(base, "UNCAUGHT thread=${thread.name} type=${throwable.javaClass.name} message=${throwable.message}\\n$trace")
+              if (previous != null) previous.uncaughtException(thread, throwable)
+              else {
+                  android.os.Process.killProcess(android.os.Process.myPid())
+                  kotlin.system.exitProcess(10)
+              }
+          }
+      }
+
+  """
+          s = s.replace(anchor, addition + anchor, 1)
+          s = s.replace("        super.onCreate()\n", "        super.onCreate()\n        markStartupStage(this, \"onCreate-enter\")\n", 1)
+          s = s.replace("        com.example.videostego.core.DevicePerformanceProfile.initialize(this)", "        markStartupStage(this, \"before-DevicePerformanceProfile\")\n        com.example.videostego.core.DevicePerformanceProfile.initialize(this)\n        markStartupStage(this, \"after-DevicePerformanceProfile\")", 1)
+          s = s.replace("        DiagnosticLog.bind(this)", "        markStartupStage(this, \"before-DiagnosticLog-bind\")\n        DiagnosticLog.bind(this)\n        markStartupStage(this, \"after-DiagnosticLog-bind\")", 1)
+          s = s.replace("        runCatching { PersistentTaskMetadataReconcileWorker.schedule(this) }", "        markStartupStage(this, \"before-WorkManager-schedule\")\n        runCatching { PersistentTaskMetadataReconcileWorker.schedule(this) }\n        markStartupStage(this, \"after-WorkManager-schedule\")", 1)
+          s = s.replace("        installGlobalCrashLogger()\n", "        markStartupStage(this, \"after-global-init\")\n", 1)
+          p.write_text(s)
+          PY
+          cat >> app/proguard-rules.pro <<'EOF'
+          
+          # Diagnostic-only: preserve the early startup crash recorder in this test build.
+          -keep class com.example.videostego.VideoStegoApplication { *; }
+          -keepclassmembers class com.example.videostego.VideoStegoApplication { public androidx.work.Configuration getWorkManagerConfiguration(); }
+          -printusage "$GITHUB_WORKSPACE/startup-crash-capture/removed-classes.txt"
+          -printseeds "$GITHUB_WORKSPACE/startup-crash-capture/kept-seeds.txt"
+          -printconfiguration "$GITHUB_WORKSPACE/startup-crash-capture/effective-r8-rules.txt"
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Prepare verified Gradle
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd /tmp
+          curl --fail --location --silent --show-error https://services.gradle.org/distributions/gradle-9.6.1-bin.zip --output gradle.zip
+          curl --fail --location --silent --show-error https://services.gradle.org/distributions/gradle-9.6.1-bin.zip.sha256 --output gradle.zip.sha256
+          echo "$(tr -d '[:space:]' < gradle.zip.sha256)  gradle.zip" | sha256sum --check
+          unzip -q gradle.zip
+          cd "$GITHUB_WORKSPACE"
+          /tmp/gradle-9.6.1/bin/gradle wrapper --gradle-version 9.6.1 --distribution-type bin
+          chmod +x ./gradlew
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Prepare signing key
+        run: rm -f debug.keystore && keytool -genkeypair -v -keystore debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+      - name: Build diagnostic Release APK
+        env:
+          GRADLE_OPTS: -Xmx4096m -Dfile.encoding=UTF-8
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p startup-crash-capture
+          ./gradlew :app:assembleRelease --stacktrace --no-daemon \
+            -Pandroid.injected.signing.store.file="$GITHUB_WORKSPACE/debug.keystore" \
+            -Pandroid.injected.signing.store.password="android" \
+            -Pandroid.injected.signing.key.alias="androiddebugkey" \
+            -Pandroid.injected.signing.key.password="android"
+          cp app/build/outputs/apk/release/app-release.apk startup-crash-capture/STARTUP_CRASH_CAPTURE.apk
+          cp app/build/outputs/mapping/release/mapping.txt startup-crash-capture/mapping.txt
+          sha256sum startup-crash-capture/*.apk > startup-crash-capture/SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-startup-crash-capture
+          path: startup-crash-capture/
+          if-no-files-found: error
+          retention-days: 14
