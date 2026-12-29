@@ -23,7 +23,7 @@ extractor = "app/src/main/java/com/example/videostego/archive/SevenZipArchiveExt
 replace_once(
     extractor,
     "activeSevenZipEntryEncrypted = entry.contentMethods.any { it.method.name.contains(\"AES\", ignoreCase = true) }",
-    "activeSevenZipEntryEncrypted = entry.contentMethods.orEmpty().any { it.method.name.contains(\"AES\", ignoreCase = true) }",
+    "activeSevenZipEntryEncrypted = entry.contentMethods?.any { it.method.name.contains(\"AES\", ignoreCase = true) } == true",
     "7Z optional content-method metadata"
 )
 replace_once(
