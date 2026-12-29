@@ -46,24 +46,26 @@ elif encrypted_new in extractor_source:
     print("7Z optional content-method metadata: already patched")
 else:
     raise SystemExit("Unexpected source anchor in " + extractor + ": 7Z optional content-method metadata")
-replace_once(
-    extractor,
-    "        var expanded = 0L\n        var totalRead = 0L",
-    "        var expanded = 0L\n        var processedBytes = 0L\n        var totalRead = 0L",
-    "7Z decoded-progress counter"
+# The existing `expanded` counter already means bytes written to selected outputs:
+# it is incremented only inside the chosen-entry branch. Keep one authoritative
+# counter instead of introducing a second counter that can drift from the result.
+progress_path = ROOT / extractor
+progress_source = progress_path.read_text(encoding="utf-8")
+required_progress = (
+    "onProgressWithTotal(count, expanded, declaredTotalBytes, name)",
+    "onProgress(count, expanded, name)",
+    "expanded = Math.addExact(expanded, read.toLong())",
 )
-replace_once(
-    extractor,
-    "                        onProgressWithTotal(count, expanded, declaredTotalBytes, name)\n                        onProgress(count, expanded, name)",
-    "                        onProgressWithTotal(count, processedBytes, declaredTotalBytes, name)\n                        onProgress(count, processedBytes, name)",
-    "7Z progress reports consumed bytes"
-)
-replace_once(
-    extractor,
-    "            runCatching { onProgress(count, expanded, destination.name) }",
-    "            runCatching { onProgress(count, processedBytes, destination.name) }",
-    "7Z final progress reports consumed bytes"
-)
+if any(anchor not in progress_source for anchor in required_progress):
+    raise SystemExit("Unexpected 7Z progress implementation; refusing to rewrite counters")
+consume_at = progress_source.find("totalRead = Math.addExact(totalRead, read.toLong())")
+chosen_at = progress_source.find("if (chosen) {", consume_at)
+expanded_at = progress_source.find("expanded = Math.addExact(expanded, read.toLong())", consume_at)
+chosen_end = progress_source.find("\n                                }", chosen_at)
+if consume_at < 0 or chosen_at < 0 or expanded_at <= chosen_at or chosen_end < expanded_at:
+    raise SystemExit("7Z progress counter is not confined to selected output writes")
+print("7Z selected-output progress: validated; authoritative output counter preserved")
+
 def replace_region(rel, start_marker, end_marker, replacement, label):
     path = ROOT / rel
     source = path.read_text(encoding="utf-8")
@@ -110,27 +112,6 @@ replace_region(
     }""",
     "7Z password array ownership"
 )
-
-# Progress callbacks and result.bytesWritten use the same meaning: bytes
-# actually written to selected outputs. Skipped solid-stream bytes are read
-# internally for decoding, but must not inflate visible output progress.
-progress_path = ROOT / extractor
-progress_source = progress_path.read_text(encoding="utf-8")
-progress_inside = """                                totalRead = Math.addExact(totalRead, read.toLong())
-                                if (chosen) {
-                                    processedBytes = Math.addExact(processedBytes, read.toLong())"""
-progress_outside = """                                totalRead = Math.addExact(totalRead, read.toLong())
-                                processedBytes = Math.addExact(processedBytes, read.toLong())
-                                if (chosen) {"""
-if progress_inside in progress_source:
-    print("7Z selected-output progress: already counts only bytes written")
-elif progress_outside in progress_source:
-    progress_source = progress_source.replace(progress_outside, progress_inside, 1)
-    progress_path.write_text(progress_source, encoding="utf-8")
-    CHANGES.append(extractor)
-    print("7Z selected-output progress: restored counter inside selected-entry branch")
-else:
-    raise SystemExit("Unexpected source anchor in " + extractor + ": selected-output progress")
 
 replace_once(
     extractor,
