@@ -1000,3 +1000,5 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 # Second-stage integrated archive verification trigger.
+
+# Re-run after correcting the Python archive regression patch script.
