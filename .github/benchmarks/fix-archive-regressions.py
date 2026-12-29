@@ -63,23 +63,90 @@ replace_once(
     "            runCatching { onProgress(count, processedBytes, destination.name) }",
     "7Z final progress reports consumed bytes"
 )
-replace_once(
+def replace_region(rel, start_marker, end_marker, replacement, label):
+    path = ROOT / rel
+    source = path.read_text(encoding="utf-8")
+    start = source.find(start_marker)
+    end = source.find(end_marker, start + len(start_marker)) if start >= 0 else -1
+    if start < 0 or end < 0:
+        if replacement.strip() in source:
+            print(f"{label}: already patched")
+            return
+        raise SystemExit(f"Unexpected source region in {rel}: {label}")
+    source = source[:start] + replacement + source[end:]
+    path.write_text(source, encoding="utf-8")
+    CHANGES.append(rel)
+    print(f"{label}: patched")
+
+# Give SevenZFile a private password copy: closing a metadata-only reader must
+# never clear the caller's password before the actual extraction starts.
+replace_region(
     extractor,
-    "        val selected = selectedNames?.let { ZipSelectionPolicy.normalizeSelectedNames(it.toList()) }\n        return open(archive, password).use { reader ->",
-    "        return open(archive, password).use { reader ->",
-    "7Z preflight total independent of selected outputs"
+    "    private fun open(file: File, password: CharArray?): SevenZFile {",
+    "\n\n    private data class NativePlan",
+    """    private fun open(file: File, password: CharArray?): SevenZFile {
+        val passwordCopy = password?.takeIf { it.isNotEmpty() }?.copyOf()
+        if (file.name.endsWith(".7z.001", true)) {
+            val channel = SevenZipMultiVolumeChannel.open(file)
+            return try {
+                val builder = SevenZFile.builder()
+                    .setSeekableByteChannel(channel)
+                    .setMaxMemoryLimitKb(128 * 1024)
+                if (passwordCopy != null) builder.setPassword(passwordCopy)
+                builder.get()
+            } catch (error: Exception) {
+                passwordCopy?.fill('\u0000')
+                runCatching { channel.close() }
+                throw error
+            }
+        }
+        return try {
+            if (passwordCopy == null) SevenZFile(file) else SevenZFile(file, passwordCopy)
+        } catch (error: Exception) {
+            passwordCopy?.fill('\u0000')
+            throw error
+        }
+    }""",
+    "7Z password array ownership"
 )
+
+# Progress bytes represent bytes actually written to selected outputs. Bytes
+# decoded from skipped solid-stream entries remain in totalRead for safety.
 replace_once(
     extractor,
-    "                    val chosen = selected == null || ZipSelectionPolicy.isSelected(entry.name, false, selected)\n                    if (chosen) {\n                        if (entry.size < 0L) known = false\n                        else {",
-    "                    if (entry.size < 0L) known = false\n                    else {",
-    "7Z preflight counts all sequentially decoded bytes"
+    "                                totalRead = Math.addExact(totalRead, read.toLong())\n                                processedBytes = Math.addExact(processedBytes, read.toLong())\n                                if (chosen) {",
+    "                                totalRead = Math.addExact(totalRead, read.toLong())\n                                if (chosen) {\n                                    processedBytes = Math.addExact(processedBytes, read.toLong())",
+    "7Z selected-output progress accounting"
 )
-replace_once(
+
+replace_region(
     extractor,
-    "                            total = Math.addExact(total, entry.size)\n                        }\n                    }\n                }",
-    "                        total = Math.addExact(total, entry.size)\n                    }\n                }",
-    "7Z preflight total byte calculation"
+    "    private fun inspectExtractionPlan(archive: File, password: CharArray?, selectedNames: Set<String>?): ExtractionPlan {",
+    "\n    /** Metadata-only plan",
+    """    private fun inspectExtractionPlan(archive: File, password: CharArray?, selectedNames: Set<String>?): ExtractionPlan {
+        val selected = selectedNames?.let { ZipSelectionPolicy.normalizeSelectedNames(it.toList()) }
+        return open(archive, password).use { reader ->
+            var count = 0
+            var total = 0L
+            var known = true
+            for (entry in reader.getEntries()) {
+                ArchiveSafetyPolicy.validateEntryCount(++count, "7Z 压缩包")
+                if (!entry.isDirectory &&
+                    (selected == null || ZipSelectionPolicy.isSelected(entry.name, false, selected))) {
+                    if (entry.size < 0L) known = false
+                    else {
+                        ArchiveSafetyPolicy.validateDeclaredSize(entry.size, "7Z 包内文件")
+                        ArchiveSafetyPolicy.validateDeclaredTotalSize(total, entry.size, "7Z 压缩包")
+                        total = Math.addExact(total, entry.size)
+                    }
+                }
+            }
+            if (count == 0) throw IOException("7Z 压缩包没有可读取的条目")
+            ExtractionPlan(count, total, known)
+        }
+    }
+""",
+    "7Z selected-output preflight total"
 )
 
 parallel = "app/src/main/java/com/example/videostego/archive/ParallelMemberCompressorOutputStream.kt"
