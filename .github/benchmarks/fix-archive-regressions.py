@@ -368,29 +368,6 @@ replace_once(
 )
 replace_once(
     parallel,
-    """        } catch (error: ExecutionException) {
-            val cause = error.cause ?: error
-            if (cause is IOException) throw cause
-            throw IOException("归档压缩成员编码失败", cause)
-        }
-        try {
-            checkActive()
-            target.write(encoded.bytes, 0, encoded.length)""",
-    """        } catch (error: ExecutionException) {
-            val cause = error.cause ?: error
-            if (cause is IOException) throw cause
-            throw IOException("归档压缩成员编码失败", cause)
-        } finally {
-            // Also covers cancellation before the worker callable starts.
-            pendingInput?.fill(0)
-        }
-        try {
-            checkActive()
-            target.write(encoded.bytes, 0, encoded.length)""",
-    "parallel codec drain input wipe"
-)
-replace_once(
-    parallel,
     """        pending.forEach { future ->
             val cancelled = future.cancel(true)
             // Completed futures may still retain a compressed byte array; clear it
