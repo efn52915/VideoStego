@@ -46,25 +46,51 @@ elif encrypted_new in extractor_source:
     print("7Z optional content-method metadata: already patched")
 else:
     raise SystemExit("Unexpected source anchor in " + extractor + ": 7Z optional content-method metadata")
-# The existing `expanded` counter already means bytes written to selected outputs:
-# it is incremented only inside the chosen-entry branch. Keep one authoritative
-# counter instead of introducing a second counter that can drift from the result.
+# The progress counter must represent bytes actually written to selected outputs.
+# Some earlier source revisions used a separate processedBytes counter; accept that
+# form only when its increment is inside the chosen-entry branch.
 progress_path = ROOT / extractor
 progress_source = progress_path.read_text(encoding="utf-8")
-required_progress = (
-    "onProgressWithTotal(count, expanded, declaredTotalBytes, name)",
-    "onProgress(count, expanded, name)",
-    "expanded = Math.addExact(expanded, read.toLong())",
-)
-if any(anchor not in progress_source for anchor in required_progress):
-    raise SystemExit("Unexpected 7Z progress implementation; refusing to rewrite counters")
 consume_at = progress_source.find("totalRead = Math.addExact(totalRead, read.toLong())")
 chosen_at = progress_source.find("if (chosen) {", consume_at)
-expanded_at = progress_source.find("expanded = Math.addExact(expanded, read.toLong())", consume_at)
-chosen_end = progress_source.find("\n                                }", chosen_at)
-if consume_at < 0 or chosen_at < 0 or expanded_at <= chosen_at or chosen_end < expanded_at:
-    raise SystemExit("7Z progress counter is not confined to selected output writes")
-print("7Z selected-output progress: validated; authoritative output counter preserved")
+if consume_at < 0 or chosen_at < 0:
+    raise SystemExit("Unexpected 7Z entry-consumption block; refusing to guess progress semantics")
+
+processed_inside = """                                totalRead = Math.addExact(totalRead, read.toLong())
+                                if (chosen) {
+                                    processedBytes = Math.addExact(processedBytes, read.toLong())
+                                    expanded = Math.addExact(expanded, read.toLong())"""
+processed_outside = """                                totalRead = Math.addExact(totalRead, read.toLong())
+                                processedBytes = Math.addExact(processedBytes, read.toLong())
+                                if (chosen) {
+                                    expanded = Math.addExact(expanded, read.toLong())"""
+if "processedBytes" in progress_source:
+    if processed_outside in progress_source:
+        progress_source = progress_source.replace(processed_outside, processed_inside, 1)
+        progress_path.write_text(progress_source, encoding="utf-8")
+        CHANGES.append(extractor)
+        print("7Z selected-output progress: moved processedBytes inside chosen-entry branch")
+    elif processed_inside in progress_source:
+        print("7Z selected-output progress: processedBytes already counts chosen outputs only")
+    else:
+        raise SystemExit("7Z processedBytes counter is not in a recognized safe location")
+    counter = "processedBytes"
+else:
+    expanded_at = progress_source.find("expanded = Math.addExact(expanded, read.toLong())", consume_at)
+    chosen_end = progress_source.find("\\n                                }", chosen_at)
+    if expanded_at <= chosen_at or chosen_end < expanded_at:
+        raise SystemExit("7Z expanded counter is not confined to selected output writes")
+    counter = "expanded"
+    print("7Z selected-output progress: expanded counter already confined to chosen outputs")
+
+required_callbacks = (
+    f"onProgressWithTotal(count, {counter}, declaredTotalBytes, name)",
+    f"onProgress(count, {counter}, name)",
+)
+if any(anchor not in progress_source for anchor in required_callbacks):
+    raise SystemExit("7Z progress callbacks do not use the selected-output byte counter")
+print("7Z progress callbacks and Result.bytesWritten semantics verified")
+
 
 def replace_region(rel, start_marker, end_marker, replacement, label):
     path = ROOT / rel
@@ -111,6 +137,27 @@ replace_region(
         }
     }""",
     "7Z password array ownership"
+)
+
+replace_once(
+    extractor,
+    """        try {
+            val nativePlan = if (context != null""",
+    """        try {
+            onProgressWithTotal(0, 0L, 0L, "正在读取 7Z 目录并计算总量")
+            val nativePlan = if (context != null""",
+    "7Z preflight progress visibility"
+)
+
+replace_once(
+    extractor,
+    """                // Progress measures decompressed stream bytes consumed, not only bytes
+                // written to selected outputs. Solid 7Z entries before a selected item
+                // still have to be decoded and otherwise make selective extraction look stuck.""",
+    """                // Visible progress counts bytes actually written to selected outputs.
+                // Skipped solid-stream bytes are still consumed and tracked by totalRead
+                // for safety limits, but are not added to the user's output-byte counter.""",
+    "7Z selective progress semantics comment"
 )
 
 replace_once(
