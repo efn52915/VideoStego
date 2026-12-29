@@ -221,23 +221,8 @@ replace_region(
 
 replace_once(
     "app/src/main/java/com/example/videostego/ArchiveTaskExecutor.kt",
-    """                    val effectiveCodecWorkers = ParallelArchiveCodecStreams.workerCount(
-                        requestedThreads = requestedCodecThreads, maxWorkers = 3
-                    )""",
-    """                    val effectiveCodecWorkers = if (format == "tar") 0 else ParallelArchiveCodecStreams.workerCount(
-                        requestedThreads = requestedCodecThreads, maxWorkers = 3
-                    )""",
-    "plain TAR codec-worker diagnostic"
-)
-
-
-replace_once(
-    "app/src/main/java/com/example/videostego/ArchiveTaskExecutor.kt",
-    """                detail.contains("正在检查中央目录") || detail.contains("正在确认归档目录") ||
-                    detail.contains("完整性校验") || detail.contains("正在校验") -> "verification"""",
-    """                detail.contains("正在检查中央目录") || detail.contains("正在确认归档目录") ||
-                    detail.contains("7Z 目录") || detail.contains("完整性校验") ||
-                    detail.contains("正在校验") -> "verification"""",
+    'detail.contains("正在确认归档目录") ||\\n                    detail.contains("完整性校验")',
+    'detail.contains("正在确认归档目录") ||\\n                    detail.contains("7Z 目录") ||\\n                    detail.contains("完整性校验")',
     "7Z directory preflight is measured separately from extraction throughput"
 )
 
