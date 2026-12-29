@@ -20,12 +20,25 @@ def replace_once(rel, old, new, label):
         raise SystemExit(f"Unexpected source anchor in {rel}: {label}")
 
 extractor = "app/src/main/java/com/example/videostego/archive/SevenZipArchiveExtractor.kt"
-replace_once(
-    extractor,
-    "activeSevenZipEntryEncrypted = entry.contentMethods.any { it.method.name.contains(\"AES\", ignoreCase = true) }",
-    "activeSevenZipEntryEncrypted = entry.contentMethods?.any { it.method.name.contains(\"AES\", ignoreCase = true) } == true",
-    "7Z optional content-method metadata"
-)
+encrypted_old = "activeSevenZipEntryEncrypted = entry.contentMethods.any { it.method.name.contains(\"AES\", ignoreCase = true) }"
+encrypted_intermediate = "activeSevenZipEntryEncrypted = entry.contentMethods.orEmpty().any { it.method.name.contains(\"AES\", ignoreCase = true) }"
+encrypted_new = "activeSevenZipEntryEncrypted = entry.contentMethods?.any { it.method.name.contains(\"AES\", ignoreCase = true) } == true"
+extractor_path = ROOT / extractor
+extractor_source = extractor_path.read_text(encoding="utf-8")
+if encrypted_old in extractor_source:
+    extractor_source = extractor_source.replace(encrypted_old, encrypted_new, 1)
+    extractor_path.write_text(extractor_source, encoding="utf-8")
+    CHANGES.append(extractor)
+    print("7Z optional content-method metadata: patched")
+elif encrypted_intermediate in extractor_source:
+    extractor_source = extractor_source.replace(encrypted_intermediate, encrypted_new, 1)
+    extractor_path.write_text(extractor_source, encoding="utf-8")
+    CHANGES.append(extractor)
+    print("7Z optional content-method metadata: corrected intermediate patch")
+elif encrypted_new in extractor_source:
+    print("7Z optional content-method metadata: already patched")
+else:
+    raise SystemExit("Unexpected source anchor in " + extractor + ": 7Z optional content-method metadata")
 replace_once(
     extractor,
     "        var expanded = 0L\n        var totalRead = 0L",
