@@ -85,15 +85,14 @@ jobs:
           s = s.replace("        installGlobalCrashLogger()\n", "        markStartupStage(this, \"after-global-init\")\n", 1)
           p.write_text(s)
           PY
-          cat >> app/proguard-rules.pro <<'EOF'
-          
-          # Diagnostic-only: preserve the early startup crash recorder in this test build.
-          -keep class com.example.videostego.VideoStegoApplication { *; }
-          -keepclassmembers class com.example.videostego.VideoStegoApplication { public androidx.work.Configuration getWorkManagerConfiguration(); }
-          -printusage "$GITHUB_WORKSPACE/startup-crash-capture/removed-classes.txt"
-          -printseeds "$GITHUB_WORKSPACE/startup-crash-capture/kept-seeds.txt"
-          -printconfiguration "$GITHUB_WORKSPACE/startup-crash-capture/effective-r8-rules.txt"
-          EOF
+          printf '%s\n' \
+            '# Diagnostic-only: preserve the early startup crash recorder in this test build.' \
+            '-keep class com.example.videostego.VideoStegoApplication { *; }' \
+            '-keepclassmembers class com.example.videostego.VideoStegoApplication { public androidx.work.Configuration getWorkManagerConfiguration(); }' \
+            '-printusage "$GITHUB_WORKSPACE/startup-crash-capture/removed-classes.txt"' \
+            '-printseeds "$GITHUB_WORKSPACE/startup-crash-capture/kept-seeds.txt"' \
+            '-printconfiguration "$GITHUB_WORKSPACE/startup-crash-capture/effective-r8-rules.txt"' \
+            >> app/proguard-rules.pro
           mkdir -p startup-crash-capture
       - uses: actions/setup-java@v4
         with:
