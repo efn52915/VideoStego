@@ -783,3 +783,73 @@ replace_once(
 }""",
     "normalize RAR integrity-test password errors"
 )
+
+
+
+# Kotlin CharArray has no nullable isNullOrEmpty extension.
+replace_once(
+    extractor,
+    "if (password.isNullOrEmpty()) {",
+    "if (password == null || password.isEmpty()) {",
+    "use explicit nullable CharArray password check"
+)
+
+# Retain password/integrity diagnostics even when later progress lines evict them
+# from the bounded recent-output window.
+runner = "app/src/main/java/com/example/videostego/archive/NativeSevenZipRunner.kt"
+replace_once(
+    runner,
+    """        val recentOutput = ArrayDeque<String>()
+        val exitCode = NativeSevenZipBridge.run(
+            context,
+            args,
+            workingDirectory.absolutePath,
+            NativeSevenZipCancel { isCancelled() },
+            NativeSevenZipOutput { line ->
+                if (recentOutput.size >= 8) recentOutput.removeFirst()
+                recentOutput.addLast(line.take(512))
+                val percent = progressPercentPattern.find(line)
+                    ?.groupValues?.getOrNull(1)?.toIntOrNull()
+                if (percent != null) {
+                    val bounded = percent.coerceIn(0, 99)
+                    val bytes = if (totalBytes > 0L) totalBytes * bounded / 100L else 0L
+                    val entries = (entryCount.toLong() * bounded / 100L).toInt()
+                    onProgress(entries, bytes, archive.name)
+                }
+            }
+        )""",
+    """        val recentOutput = ArrayDeque<String>()
+        var encryptedDiagnosticSeen = false
+        val exitCode = NativeSevenZipBridge.run(
+            context,
+            args,
+            workingDirectory.absolutePath,
+            NativeSevenZipCancel { isCancelled() },
+            NativeSevenZipOutput { line ->
+                val lowerLine = line.lowercase(java.util.Locale.ROOT)
+                if (listOf(
+                        "wrong password", "data error", "headers error", "checksum",
+                        "authentication", "crc failed", "encrypted file",
+                        "cannot open encrypted", "can not open encrypted", "password required"
+                    ).any(lowerLine::contains)
+                ) encryptedDiagnosticSeen = true
+                if (recentOutput.size >= 8) recentOutput.removeFirst()
+                recentOutput.addLast(line.take(512))
+                val percent = progressPercentPattern.find(line)
+                    ?.groupValues?.getOrNull(1)?.toIntOrNull()
+                if (percent != null) {
+                    val bounded = percent.coerceIn(0, 99)
+                    val bytes = if (totalBytes > 0L) totalBytes * bounded / 100L else 0L
+                    val entries = (entryCount.toLong() * bounded / 100L).toInt()
+                    onProgress(entries, bytes, archive.name)
+                }
+            }
+        )""",
+    "retain native 7Z AES diagnostics across progress output"
+)
+replace_once(
+    runner,
+    "            val encryptedDiagnostic = recentOutput.any { line ->",
+    "            val encryptedDiagnostic = encryptedDiagnosticSeen || recentOutput.any { line ->",
+    "use retained native encrypted-diagnostic flag"
+)
