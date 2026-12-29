@@ -10,13 +10,13 @@ def replace_once(rel, old, new, label):
     if not path.is_file():
         raise SystemExit(f"Required source missing: {rel}")
     source = path.read_text(encoding="utf-8")
-    if old in source:
+    if new in source:
+        print(f"{label}: already patched")
+    elif old in source:
         source = source.replace(old, new, 1)
         path.write_text(source, encoding="utf-8")
         CHANGES.append(rel)
         print(f"{label}: patched")
-    elif new in source:
-        print(f"{label}: already patched")
     else:
         raise SystemExit(f"Unexpected source anchor in {rel}: {label}")
 
@@ -853,3 +853,114 @@ replace_once(
     "            val encryptedDiagnostic = encryptedDiagnosticSeen || recentOutput.any { line ->",
     "use retained native encrypted-diagnostic flag"
 )
+
+
+
+# Make the RAR fixes safe to replay against an already patched source ZIP.
+import re
+rar_path = ROOT / "app/src/main/java/com/example/videostego/archive/RarArchiveExtractor.kt"
+rar_source = rar_path.read_text(encoding="utf-8")
+duplicate_var = "        var archivePasswordProtected = false\n        var archivePasswordProtected = false"
+while duplicate_var in rar_source:
+    rar_source = rar_source.replace(duplicate_var, "        var archivePasswordProtected = false", 1)
+duplicate_assignment = (
+    "                archivePasswordProtected = runCatching { archive.isPasswordProtected() }.getOrDefault(false)\n"
+    "                archivePasswordProtected = runCatching { archive.isPasswordProtected() }.getOrDefault(false)"
+)
+while duplicate_assignment in rar_source:
+    rar_source = rar_source.replace(
+        duplicate_assignment,
+        "                archivePasswordProtected = runCatching { archive.isPasswordProtected() }.getOrDefault(false)",
+        1
+    )
+normalizer_pattern = re.compile(
+    r"    /\*\* Converts Junrar's password/header/CRC failures into an actionable result\. \*/\n"
+    r"    internal fun normalizeFailure\(.*?\n    \}\n",
+    re.S
+)
+normalizers = normalizer_pattern.findall(rar_source)
+if len(normalizers) > 1:
+    first = normalizers[0]
+    first_at = rar_source.find(first)
+    prefix = rar_source[:first_at + len(first)]
+    suffix = rar_source[first_at + len(first):]
+    suffix = normalizer_pattern.sub("", suffix)
+    rar_source = prefix + suffix
+rar_path.write_text(rar_source, encoding="utf-8")
+
+# RAR3 encrypted-header failures can surface as CorruptHeader/decipherer errors
+# before Archive.isPasswordProtected() becomes queryable.
+replace_once(
+    "app/src/main/java/com/example/videostego/archive/RarArchiveExtractor.kt",
+    '"encrypted file", "decrypt", "decryption", "密码", "口令"',
+    '"encrypted file", "decrypt", "decryption", "decipher", "密码", "口令"',
+    "recognize Junrar encrypted-header decipherer failures"
+)
+replace_once(
+    "app/src/main/java/com/example/videostego/archive/RarArchiveExtractor.kt",
+    "        if (archivePasswordProtected && integrityHint) {",
+    "        val headerFailure = text.contains(\\"header\\") || text.contains(\\"文件头\\")\n"
+    "        if (integrityHint && (archivePasswordProtected || passwordProvided || headerFailure)) {",
+    "classify RAR encrypted-header CRC failures before archive metadata is available"
+)
+replace_once(
+    "app/src/main/java/com/example/videostego/archive/RarArchiveExtractor.kt",
+    """                if (passwordProvided) "RAR 密码错误，或加密数据校验失败（归档文件也可能已损坏）"
+                else "RAR 文件需要密码，或加密数据校验失败（归档文件也可能已损坏）",""",
+    """                when {
+                    passwordProvided -> "RAR 密码错误，或加密数据校验失败（归档文件也可能已损坏）"
+                    archivePasswordProtected -> "RAR 文件需要密码，或加密数据校验失败（归档文件也可能已损坏）"
+                    else -> "RAR 文件可能需要密码，或文件头校验失败（归档文件也可能已损坏）"
+                },""",
+    "give an actionable but non-categorical RAR encrypted-header message"
+)
+
+replace_once(
+    "app/src/test/java/com/example/videostego/archive/RarArchiveExtractorTest.kt",
+    """        val wrong = RarArchiveExtractor.normalizeFailure(IOException("Bad password"), true, false)
+        assertTrue(wrong.message.orEmpty().contains("RAR 密码错误"))
+
+        val encryptedCrc""",
+    """        val wrong = RarArchiveExtractor.normalizeFailure(IOException("Bad password"), true, false)
+        assertTrue(wrong.message.orEmpty().contains("RAR 密码错误"))
+
+        val missingHeaderPassword = RarArchiveExtractor.normalizeFailure(
+            IOException("CorruptHeaderException: header CRC failed"), false, false
+        )
+        assertTrue(missingHeaderPassword.message.orEmpty().contains("可能需要密码"))
+
+        val wrongHeaderPassword = RarArchiveExtractor.normalizeFailure(
+            IOException("CorruptHeaderException: header CRC failed"), true, false
+        )
+        assertTrue(wrongHeaderPassword.message.orEmpty().contains("RAR 密码错误"))
+
+        val encryptedCrc""",
+    "test RAR3 encrypted-header wrong/missing password diagnostics"
+)
+
+audit_note = ROOT / "归档AES与多格式密码审计补充记录_20261229.md"
+audit_note.write_text("""# 归档 AES 与多格式密码审计补充记录（2026-12-29）
+
+## 本轮源码审计发现
+
+1. 7Z AES 解压已接入隔离进程原生 7-Zip，但原生引擎在某些错误情况下会回退到 Commons Compress。对于已经开始尝试解码的加密条目，这可能导致同一个固实 AES 归档再次完整解码，表现为耗时异常。
+2. 原生 7-Zip 只保留最近 8 行输出；错误提示如果早于后续进度行，可能被挤出诊断窗口，导致错误密码提示不稳定。
+3. RAR/RAR5 解压与完整性检查直接暴露 Junrar 的部分底层异常，错误密码、加密头校验失败和普通损坏的提示不够清楚。
+4. ZIP AES 通过 Zip4j 单一解码路径处理；TAR、GZIP、BZIP2、XZ 不具备密码解密路径，不存在 ZIP/7Z 式 AES 解码回退问题。任务级重试仍只允许明确的临时 I/O 错误。
+
+## 本轮源码调整
+
+- 7Z 预读条目元数据时识别 AES 内容方法；原生引擎一旦尝试加密条目，失败后不再交给第二个解码器重放。
+- 将原生失败区分为密码/加密数据校验错误与存储、IPC、原生运行时错误；避免把所有错误都误报成密码错误。
+- 将密码/校验诊断改为跨进度输出保留，即使后续进度行超过最近输出窗口，也不会丢失错误类别。
+- 增加 ARM64 Android 设备测试源码：正确密码必须走原生 7-Zip 并校验输出；错误密码和缺少密码必须拒绝发布部分文件。
+- RAR/RAR5 解压和完整性检查统一整理密码、加密头、CRC/校验失败提示；同时覆盖 RAR3 加密头解密器初始化失败。
+- 保留 ZIP/7Z 创建路径、RAR 不创建边界、隐写核心和测速弹窗 UI；未升级依赖。
+
+## 验证边界
+
+- 源码包内新增 ZIP/7Z/RAR 测试源码；是否通过以本次 GitHub Actions 项目级测试和构建结果为准。
+- Android ARM64 原生 AES 设备测试源码需要在真实 ARM64 Android 设备运行；GitHub 编译通过不等于真机测试通过。
+- 当前项目测试资源没有真实加密 RAR/RAR5 样本，因此 RAR 错误密码映射有分类单元测试，但不声称已完成真实加密 RAR 引擎测试。
+- 未在本轮重新测量 7Z AES 真机耗时；没有生成虚构速度或中位数。
+""", encoding="utf-8")
