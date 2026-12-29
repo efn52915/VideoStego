@@ -1,4 +1,5 @@
 from pathlib import Path
+import re
 import hashlib
 
 ROOT = Path(".")
@@ -443,7 +444,6 @@ parallel_path = ROOT / parallel
 parallel_source = parallel_path.read_text(encoding="utf-8")
 # Earlier stages could insert the same helper more than once before this
 # final synchronization step. Keep exactly one complete definition.
-import re
 helper_pattern = re.compile(
     r"(?ms)^    private fun checkActiveIo\(\) \{\n.*?^    \}\n"
 )
