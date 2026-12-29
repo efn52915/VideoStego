@@ -46,8 +46,12 @@ jobs:
               File(base.filesDir, "startup-crash.txt").appendText(line)
           }
           runCatching {
-              val downloads = File(android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_DOWNLOADS), "隐匿文件管家启动崩溃.txt")
-              downloads.appendText(line)
+              val directory = base.getExternalFilesDir(null) ?: base.filesDir
+              val output = File(directory, "startup-crash.txt")
+              java.io.FileOutputStream(output, true).use { stream ->
+                  stream.write(line.toByteArray(Charsets.UTF_8))
+                  stream.fd.sync()
+              }
           }
           android.util.Log.e("VideoStegoStartup", message)
       }
@@ -89,6 +93,8 @@ jobs:
           -printusage "$GITHUB_WORKSPACE/startup-crash-capture/removed-classes.txt"
           -printseeds "$GITHUB_WORKSPACE/startup-crash-capture/kept-seeds.txt"
           -printconfiguration "$GITHUB_WORKSPACE/startup-crash-capture/effective-r8-rules.txt"
+          EOF
+          mkdir -p startup-crash-capture
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
