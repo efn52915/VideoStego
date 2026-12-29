@@ -233,7 +233,7 @@ replace_once(
 test_path = ROOT / "app/src/test/java/com/example/videostego/archive/ParallelMemberCompressorOutputStreamTest.kt"
 test_source = test_path.read_text(encoding="utf-8")
 test_pattern = re.compile(
-    r"(?ms)^    @Test\\n    fun cancellationWipesPendingPlaintextBeforeWorkerReturns\\(\\) \\{.*?^    \\}\\n"
+    r"(?ms)^    @Test\n    fun cancellationWipesPendingPlaintextBeforeWorkerReturns\(\) \{.*?^    \}\n"
 )
 test_matches = list(test_pattern.finditer(test_source))
 if not test_matches:
