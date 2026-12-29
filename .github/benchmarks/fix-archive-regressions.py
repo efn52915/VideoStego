@@ -313,7 +313,7 @@ replace_once(
         }""",
     """        var submitted: Future<EncodedMember>? = null
         try {
-            submitted = executor.submit<EncodedMember> {
+            val future = executor.submit<EncodedMember> {
                 try {
                     val encoded = encodeMember(input)
                     // Some codecs may finish after Future.cancel(true); clear output before discarding it.
@@ -326,11 +326,12 @@ replace_once(
                     input.fill(0)
                 }
             }
-            pendingInputs[submitted] = input
-            pending.addLast(submitted)
+            submitted = future
+            pendingInputs[future] = input
+            pending.addLast(future)
         } catch (error: Throwable) {
             submitted?.cancel(true)
-            submitted?.let(pendingInputs::remove)
+            submitted?.let { pendingInputs.remove(it) }
             input.fill(0)
             throw IOException("无法提交归档并行编码任务", error)
         }""",
