@@ -118,6 +118,9 @@ jobs:
           path: |
             release-comparison/G_keep_workmanager_workers.apk
             release-comparison/G_keep_workmanager_workers-mapping.txt
+            release-comparison/G_removed-classes.txt
+            release-comparison/G_kept-seeds.txt
+            release-comparison/G_effective-r8-rules.txt
             release-comparison/SHA256SUMS.txt
           if-no-files-found: error
           retention-days: 14
