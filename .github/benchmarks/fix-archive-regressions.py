@@ -507,7 +507,7 @@ replace_once(
                         if (nativeFailure is SevenZipPasswordOrIntegrityException ||
                             nativeFailure.message.orEmpty().contains("7Z 文件需要密码")) throw nativeFailure
                         if (isEncryptedDataFailure(nativeFailure)) {
-                            if (password.isNullOrEmpty()) {
+                            if (password == null || password.isEmpty()) {
                                 throw IOException("7Z 文件需要密码，或加密数据校验失败（归档文件也可能已损坏）", nativeFailure)
                             }
                             throw SevenZipPasswordOrIntegrityException(nativeFailure)
@@ -789,7 +789,7 @@ replace_once(
 # Kotlin CharArray has no nullable isNullOrEmpty extension.
 replace_once(
     extractor,
-    "if (password.isNullOrEmpty()) {",
+    "if (password == null || password.isEmpty()) {",
     "if (password == null || password.isEmpty()) {",
     "use explicit nullable CharArray password check"
 )
