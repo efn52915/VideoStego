@@ -1019,3 +1019,5 @@ jobs:
 # Second-stage integrated archive verification trigger.
 
 # Re-run after correcting the Python archive regression patch script.
+
+# Retry after adding a Maven Central mirror fallback.
