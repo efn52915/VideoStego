@@ -58,14 +58,14 @@ jobs:
           rm -f debug.keystore
           keytool -genkeypair -v -keystore debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
 
-      - name: Build seven Release comparison APKs
+      - name: Build one targeted Release diagnostic APK
         env:
           GRADLE_OPTS: -Xmx4096m -Dfile.encoding=UTF-8
         shell: bash
         run: |
           set -euo pipefail
           mkdir -p release-comparison
-          for variant in A_no_minify_no_shrink B_minify_only C_minify_and_shrink D_no_obfuscation E_no_optimization F_no_code_shrinking G_keep_workmanager_workers; do
+          for variant in G_keep_workmanager_workers; do
             work="/tmp/release-${variant}"
             mkdir -p "$work"
             cp -a . "$work/project"
@@ -115,6 +115,9 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: release-optimization-comparison
-          path: release-comparison/**
+          path: |
+            release-comparison/G_keep_workmanager_workers.apk
+            release-comparison/G_keep_workmanager_workers-mapping.txt
+            release-comparison/SHA256SUMS.txt
           if-no-files-found: error
           retention-days: 14
