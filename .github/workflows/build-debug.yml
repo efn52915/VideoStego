@@ -522,7 +522,7 @@ jobs:
             keytool -genkeypair -v -keystore debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
           fi
 
-      - name: Sync corrected source ZIP, SevenZ tests, and archive regression fixes before verification (AES classification and progress semantics)
+      - name: Sync audited source ZIP and archive regression fixes before verification
         shell: bash
         run: |
           set -euo pipefail
