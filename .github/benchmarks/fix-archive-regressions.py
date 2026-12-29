@@ -89,7 +89,7 @@ replace_region(
                 if (passwordCopy != null) builder.setPassword(passwordCopy)
                 builder.get()
             } catch (error: Exception) {
-                passwordCopy?.fill('\u0000')
+                passwordCopy?.fill('\\u0000')
                 runCatching { channel.close() }
                 throw error
             }
@@ -97,7 +97,7 @@ replace_region(
         return try {
             if (passwordCopy == null) SevenZFile(file) else SevenZFile(file, passwordCopy)
         } catch (error: Exception) {
-            passwordCopy?.fill('\u0000')
+            passwordCopy?.fill('\\u0000')
             throw error
         }
     }""",
