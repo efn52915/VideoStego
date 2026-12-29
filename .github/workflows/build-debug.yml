@@ -68,13 +68,6 @@ jobs:
                   maven { name = "GoogleMavenCentralMirror"; url = uri(centralMirror) }
               }
           }
-          gradle.beforeProject { project ->
-              // buildscript repositories are separate from project dependency repositories.
-              // Never add project.repositories here: the project uses FAIL_ON_PROJECT_REPOS.
-              project.buildscript.repositories {
-                  maven { name = "GoogleMavenCentralMirror"; url = uri(centralMirror) }
-              }
-          }
           GRADLE_INIT
 
       - name: Regenerate official Gradle Wrapper
