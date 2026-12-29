@@ -108,9 +108,9 @@ replace_region(
 # decoded from skipped solid-stream entries remain in totalRead for safety.
 progress_path = ROOT / extractor
 progress_source = progress_path.read_text(encoding="utf-8")
-progress_outside = "                                totalRead = Math.addExact(totalRead, read.toLong())\\n                                processedBytes = Math.addExact(processedBytes, read.toLong())\\n                                if (chosen) {"
-progress_inside = "                                totalRead = Math.addExact(totalRead, read.toLong())\\n                                if (chosen) {\\n                                    processedBytes = Math.addExact(processedBytes, read.toLong())"
-progress_plain = "                                totalRead = Math.addExact(totalRead, read.toLong())\\n                                if (chosen) {"
+progress_outside = "                                totalRead = Math.addExact(totalRead, read.toLong())\n                                processedBytes = Math.addExact(processedBytes, read.toLong())\n                                if (chosen) {"
+progress_inside = "                                totalRead = Math.addExact(totalRead, read.toLong())\n                                if (chosen) {\n                                    processedBytes = Math.addExact(processedBytes, read.toLong())"
+progress_plain = "                                totalRead = Math.addExact(totalRead, read.toLong())\n                                if (chosen) {"
 if progress_outside in progress_source:
     progress_source = progress_source.replace(progress_outside, progress_inside, 1)
     progress_path.write_text(progress_source, encoding="utf-8")
