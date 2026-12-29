@@ -452,66 +452,6 @@ jobs:
           PY
           ZIP_FILE="./归档优化整合源码-1.zip"
 
-      - name: Inject device speed benchmark into complete source
-        shell: bash
-        run: |
-          set -euo pipefail
-          mkdir -p app/src/androidTest/java/com/example/videostego/archive
-          cp .github/benchmarks/ArchiveSpeedBenchmarkDeviceTest.kt app/src/androidTest/java/com/example/videostego/archive/
-          ZIP_FILE="./归档优化整合源码-1.zip"
-          test -n "$ZIP_FILE"
-          python3 - <<'PY'
-          from pathlib import Path
-          import os, zipfile
-          source_zip = next(Path(".").glob("*.zip"))
-          temp = source_zip.with_suffix(".zip.tmp")
-          with zipfile.ZipFile(temp, "w", zipfile.ZIP_DEFLATED) as archive:
-              for item in Path(".").rglob("*"):
-                  if item.is_file() and item not in (source_zip, temp) and ".git" not in item.parts and ".github" not in item.parts:
-                      archive.write(item, item.relative_to("."))
-          os.replace(temp, source_zip)
-          PY
-
-      - name: Inject in-app archive speed benchmark
-        shell: bash
-        run: |
-          set -euo pipefail
-          cp .github/benchmarks/ArchiveSpeedBenchmark.kt app/src/main/java/com/example/videostego/archive/ArchiveSpeedBenchmark.kt
-          python3 - <<'PY'
-          from pathlib import Path
-          p = Path("app/src/main/java/com/example/videostego/ui/fm/ZArchiverSettingsDialog.kt")
-          s = p.read_text(encoding="utf-8")
-          import_line = "import com.example.videostego.tools.StorageAnalyzerTools"
-          new_import = "import com.example.videostego.archive.ArchiveSpeedBenchmark"
-          if new_import not in s:
-              if import_line not in s:
-                  raise SystemExit("Settings import anchor not found; refusing to guess.")
-              s = s.replace(import_line, import_line + chr(10) + new_import, 1)
-          branch = '                "压缩设置" -> {'
-          row = '''                "压缩设置" -> {
-                    addRow(content, "归档速度测试", "实测 ZIP、7Z、TAR 系列创建与解压速度，并检查 RAR4/RAR5 解压完整性", onClick = {
-                        ArchiveSpeedBenchmark.show(activity)
-                    })'''
-          if "ArchiveSpeedBenchmark.show(activity)" not in s:
-              if branch not in s:
-                  raise SystemExit("Compression settings anchor not found; refusing to guess.")
-              s = s.replace(branch, row, 1)
-          p.write_text(s, encoding="utf-8")
-          PY
-          ZIP_FILE="./归档优化整合源码-1.zip"
-          test -n "$ZIP_FILE"
-          python3 - <<'PY'
-          from pathlib import Path
-          import os, zipfile
-          source_zip = next(Path(".").glob("*.zip"))
-          temp = source_zip.with_suffix(".zip.tmp")
-          with zipfile.ZipFile(temp, "w", zipfile.ZIP_DEFLATED) as archive:
-              for item in Path(".").rglob("*"):
-                  if item.is_file() and item not in (source_zip, temp) and ".git" not in item.parts and ".github" not in item.parts:
-                      archive.write(item, item.relative_to("."))
-          os.replace(temp, source_zip)
-          PY
-
       - name: Verify native 7Z fallback diagnostics in complete source
         shell: bash
         run: |
@@ -551,169 +491,6 @@ jobs:
           os.replace(temp, source_zip)
           PY
 
-      - name: Add background benchmark service, exact 7Z eligibility reasons, and scan timing
-        shell: bash
-        run: |
-          set -euo pipefail
-          mkdir -p app/src/main/java/com/example/videostego
-          cp .github/benchmarks/ArchiveBenchmarkForegroundService.kt app/src/main/java/com/example/videostego/
-          python3 - <<'PY'
-          from pathlib import Path
-          import os, re, zipfile
-
-          manifest = Path("app/src/main/AndroidManifest.xml")
-          m = manifest.read_text(encoding="utf-8")
-          permission = '    <uses-permission android:name="android.permission.WAKE_LOCK" />'
-          if permission not in m:
-              anchor = '    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />'
-              if anchor not in m:
-                  raise SystemExit("Manifest foreground permission anchor missing.")
-              m = m.replace(anchor, anchor + "\n" + permission, 1)
-          service = '''        <service
-              android:name=".ArchiveBenchmarkForegroundService"
-              android:exported="false"
-              android:foregroundServiceType="dataSync" />'''
-          if "ArchiveBenchmarkForegroundService" not in m:
-              m = m.replace("</application>", service + "\n    </application>", 1)
-          manifest.write_text(m, encoding="utf-8")
-
-          runner = Path("app/src/main/java/com/example/videostego/archive/NativeSevenZipRunner.kt")
-          r = runner.read_text(encoding="utf-8")
-          if "fun eligibilityFailureReason(" not in r:
-              if "import android.os.Build" not in r:
-                  r = r.replace("import android.content.Context\n", "import android.content.Context\nimport android.os.Build\n", 1)
-              start = r.index("    fun canCreate(")
-              end = r.index("    @Throws(IOException::class, InterruptedException::class)\n    fun create(", start)
-              replacement = '''    fun eligibilityFailureReason(
-                  context: Context,
-                  sources: List<File>,
-                  password: CharArray?,
-                  splitSizeBytes: Long?,
-                  method: SevenZMethod
-              ): String? {
-                  if (password != null && password.isNotEmpty()) return "当前原生快速路径不支持加密归档"
-                  if (splitSizeBytes != null) return "当前原生快速路径不支持分卷归档"
-                  if (sources.isEmpty()) return "没有可压缩的源文件"
-                  if (sources.size > 128) return "源文件数量超过原生快速路径上限128"
-                  if (method != SevenZMethod.LZMA2) return "当前压缩算法不是LZMA2"
-                  val invalidName = sources.firstOrNull { it.name.isBlank() || it.name == "." || it.name == ".." || it.name.contains('\\\\') }
-                  if (invalidName != null) return "源文件名不符合原生路径要求：${invalidName.name}"
-                  if (Build.SUPPORTED_ABIS.none { it == "arm64-v8a" }) return "设备不支持ARM64运行环境"
-                  // isAvailable checks both nativeLibraryDir and an uncompressed ARM64 library embedded in the APK.
-                  // Do not reject APK-loaded JNI libraries merely because nativeLibraryDir is empty.
-                  if (!NativeSevenZipBridge.isAvailable(context)) return "APK或系统目录中未找到可用的ARM64原生7-Zip库：libvideostego_7zip.so"
-                  val parent = runCatching { sources.first().canonicalFile.parentFile }.getOrNull()
-                      ?: return "无法解析源文件所在目录"
-                  for (source in sources) {
-                      val sourceParent = runCatching { source.canonicalFile.parentFile }.getOrNull()
-                          ?: return "无法解析源文件路径：${source.name}"
-                      if (sourceParent != parent) return "所选文件不在同一目录：${source.name}"
-                  }
-                  return null
-              }
-
-              fun canCreate(
-                  context: Context,
-                  sources: List<File>,
-                  password: CharArray?,
-                  splitSizeBytes: Long?,
-                  method: SevenZMethod
-              ): Boolean = eligibilityFailureReason(context, sources, password, splitSizeBytes, method) == null
-
-          '''
-              r = r[:start] + replacement + r[end:]
-              runner.write_text(r, encoding="utf-8")
-
-          creator = Path("app/src/main/java/com/example/videostego/archive/SevenZipArchiveCreator.kt")
-          c = creator.read_text(encoding="utf-8")
-          old = "            val nativeEligible = context != null && NativeSevenZipRunner.canCreate(context, sources, password, splitSizeBytes, contentCompression)"
-          new = '''            val nativeEligibilityFailure = if (context == null) "context unavailable" else NativeSevenZipRunner.eligibilityFailureReason(context, sources, password, splitSizeBytes, contentCompression)
-                      val nativeEligible = nativeEligibilityFailure == null'''
-          if old in c:
-              c = c.replace(old, new, 1)
-          elif "val nativeEligibilityFailure =" not in c:
-              raise SystemExit("7Z native eligibility anchor missing.")
-          old_reason = '            var nativeFallbackReason: String? = if (nativeEligible) null else if (context == null) "context unavailable" else "native eligibility rejected device, library, or input constraints"'
-          if old_reason in c:
-              c = c.replace(old_reason, "            var nativeFallbackReason: String? = nativeEligibilityFailure", 1)
-          elif "var nativeFallbackReason: String? = nativeEligibilityFailure" not in c:
-              raise SystemExit("7Z fallback reason anchor missing.")
-          # Normalize all earlier injected copies: exactly one initializer must remain.
-          c_lines = c.splitlines()
-          c_lines = [line for line in c_lines if not line.strip().startswith("var nativeFallbackReason: String? =")]
-          native_used_index = next((i for i, line in enumerate(c_lines) if line.strip() == "var nativeUsed = false"), None)
-          if native_used_index is None:
-              raise SystemExit("7Z nativeUsed declaration missing.")
-          c_lines.insert(native_used_index + 1, "            var nativeFallbackReason: String? = nativeEligibilityFailure")
-          c = "\n".join(c_lines) + "\n"
-          scan7 = "        val entries = collect(sources, output, partial, isCancelled, onProgress)"
-          if scan7 in c and "扫描完成，准备压缩" not in c:
-              c = c.replace(scan7, scan7 + '\n        onProgress("扫描完成，准备压缩", 0L, 0L, output.name)', 1)
-          creator.write_text(c, encoding="utf-8")
-
-          tar = Path("app/src/main/java/com/example/videostego/archive/TarArchiveCreator.kt")
-          t = tar.read_text(encoding="utf-8")
-          scan_tar = "        val entries = collectEntries(sources, isCancelled, output, partial)"
-          if scan_tar in t and "扫描完成，准备压缩" not in t:
-              t = t.replace(scan_tar, '        onProgress(0L, 0L, "正在扫描压缩条目")\n' + scan_tar + '\n        onProgress(0L, 0L, "扫描完成，准备压缩")', 1)
-          tar.write_text(t, encoding="utf-8")
-
-          def replace_once(path, old, new, count=1):
-              file = Path(path)
-              content = file.read_text(encoding="utf-8")
-              if old not in content:
-                  if new in content:
-                      return
-                  raise SystemExit(f"Default-setting patch anchor missing: {path}")
-              file.write_text(content.replace(old, new, count), encoding="utf-8")
-
-          replace_once(
-              "app/src/main/java/com/example/videostego/FileManagerArchiveCreate.kt",
-              '        else -> prefs.getInt("archive_zip_level", 1)',
-              '''        else -> when {
-                      prefs.contains("compression_level") -> prefs.getInt("compression_level", 3)
-                      prefs.contains("archive_zip_level") -> prefs.getInt("archive_zip_level", 3)
-                      else -> 3
-                  }'''
-          )
-          replace_once(
-              "app/src/main/java/com/example/videostego/ui/fm/ZArchiverSettingsDialog.kt",
-              'p.getInt("compression_level", 1).coerceIn(0, levels.lastIndex)',
-              'p.getInt("compression_level", 3).coerceIn(0, levels.lastIndex)'
-          )
-          replace_once(
-              "app/src/main/java/com/example/videostego/ArchiveTaskExecutor.kt",
-              'input.getInt(PersistentFileTaskWorker.KEY_COMPRESSION_LEVEL, 1).coerceIn(0, 3)',
-              'input.getInt(PersistentFileTaskWorker.KEY_COMPRESSION_LEVEL, 3).coerceIn(0, 3)',
-              count=2
-          )
-          replace_once(
-              "app/src/main/java/com/example/videostego/PersistentFileTaskArchiveCreateOperations.kt",
-              'inputData.getInt(KEY_COMPRESSION_LEVEL, 1).coerceIn(0, 3)',
-              'inputData.getInt(KEY_COMPRESSION_LEVEL, 3).coerceIn(0, 3)'
-          )
-          replace_once(
-              "app/src/main/java/com/example/videostego/FileManagerPersistentQueueDialog.kt",
-              'persistentTaskData(info).getInt(PersistentFileTaskWorker.KEY_COMPRESSION_LEVEL, 1)',
-              'persistentTaskData(info).getInt(PersistentFileTaskWorker.KEY_COMPRESSION_LEVEL, 3)'
-          )
-          replace_once(
-              "app/src/main/java/com/example/videostego/PersistentFileTaskSupport.kt",
-              'val compressionLevel: Int = 1,',
-              'val compressionLevel: Int = 3,'
-          )
-
-          source_zip = next(Path(".").glob("*.zip"))
-          temp = source_zip.with_suffix(".zip.tmp")
-          with zipfile.ZipFile(temp, "w", zipfile.ZIP_DEFLATED) as archive:
-              for item in Path(".").rglob("*"):
-                  if item.is_file() and item not in (source_zip, temp) and ".git" not in item.parts and ".github" not in item.parts:
-                      archive.write(item, item.relative_to("."))
-          os.replace(temp, source_zip)
-          PY
-          ZIP_FILE="./归档优化整合源码-1.zip"
-          test -n "$ZIP_FILE"
-
       - name: Apply integrated benchmark controls and repack source
         shell: bash
         run: |
@@ -722,37 +499,6 @@ jobs:
           python3 .github/benchmarks/apply-benchmark-controls.py
           ZIP_FILE="./归档优化整合源码-1.zip"
           test -n "$ZIP_FILE"
-
-      - name: Apply structured archive scan timing callbacks
-        shell: bash
-        run: |
-          set -euo pipefail
-          python3 .github/benchmarks/apply-structured-scan-timing.py
-          ZIP_FILE="./归档优化整合源码-1.zip"
-          test -n "$ZIP_FILE"
-
-      - name: Move benchmark execution and cancellation into foreground service
-        shell: bash
-        run: |
-          set -euo pipefail
-          python3 .github/benchmarks/apply-service-owned-benchmark.py
-          python3 .github/benchmarks/optimize-parallel-codec-buffers.py
-          ZIP_FILE="./归档优化整合源码-1.zip"
-          test -n "$ZIP_FILE"
-          python3 - <<'PY'
-          from pathlib import Path
-          import os, zipfile
-          source_zip = next(Path(".").glob("*.zip"))
-          temp = source_zip.with_suffix(".zip.tmp")
-          with zipfile.ZipFile(temp, "w", zipfile.ZIP_DEFLATED) as archive:
-              for item in Path(".").rglob("*"):
-                  if item.is_file() and item not in (source_zip, temp) and ".git" not in item.parts and ".github" not in item.parts:
-                      archive.write(item, item.relative_to("."))
-          os.replace(temp, source_zip)
-          with zipfile.ZipFile(source_zip) as archive:
-              bad = archive.testzip()
-              if bad: raise SystemExit(f"Source ZIP integrity failure: {bad}")
-          PY
 
       - name: Apply final second-phase archive optimization, repack source, and benchmark recovery
         shell: bash
@@ -933,10 +679,10 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-      - name: Upload Fast Release APK
+      - name: Upload Release APK
         uses: actions/upload-artifact@v4
         with:
-          name: app-release-fast-apk
+          name: app-release-apk
           path: app/build/outputs/apk/release/*.apk
           if-no-files-found: error
           retention-days: 14
