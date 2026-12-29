@@ -855,6 +855,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          python3 .github/benchmarks/fix-sevenz-test-stream-copy.py
           python3 - <<'PY'
           from pathlib import Path
           import hashlib
