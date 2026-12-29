@@ -28,7 +28,6 @@ jobs:
         run: |
           set -euo pipefail
           python3 .github/scripts/inject-startup-crash-capture.py
-          PY
           printf '%s\n' \
             '# Diagnostic-only: preserve the early startup crash recorder in this test build.' \
             '-keep class com.example.videostego.VideoStegoApplication { *; }' \
