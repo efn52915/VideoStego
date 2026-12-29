@@ -57,6 +57,23 @@ jobs:
           curl --fail --location --silent --show-error https://services.gradle.org/distributions/gradle-9.6.1-bin.zip.sha256 --output gradle-9.6.1-bin.zip.sha256
           echo "$(tr -d '[:space:]' < gradle-9.6.1-bin.zip.sha256)  gradle-9.6.1-bin.zip" | sha256sum --check
           unzip -q gradle-9.6.1-bin.zip
+          mkdir -p "$HOME/.gradle/init.d"
+          cat > "$HOME/.gradle/init.d/central-mirror.gradle" <<'GRADLE_INIT'
+          def centralMirror = "https://maven-central.storage-download.googleapis.com/maven2"
+          beforeSettings { settings ->
+              settings.pluginManagement.repositories {
+                  maven { name = "GoogleMavenCentralMirror"; url = uri(centralMirror) }
+              }
+          }
+          gradle.beforeProject { project ->
+              project.buildscript.repositories {
+                  maven { name = "GoogleMavenCentralMirror"; url = uri(centralMirror) }
+              }
+              project.repositories {
+                  maven { name = "GoogleMavenCentralMirror"; url = uri(centralMirror) }
+              }
+          }
+          GRADLE_INIT
 
       - name: Regenerate official Gradle Wrapper
         shell: bash
