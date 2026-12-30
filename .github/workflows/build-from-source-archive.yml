@@ -39,7 +39,7 @@ jobs:
           echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
           echo "$SDK_ROOT/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
 
-      - name: Install Android SDK packages
+      - name: Install Android SDK and NDK packages
         shell: bash
         run: |
           set -euo pipefail
@@ -47,7 +47,7 @@ jobs:
           set +o pipefail
           yes | "$SDKMANAGER" --licenses >/dev/null
           set -o pipefail
-          "$SDKMANAGER" "platform-tools" "platforms;android-36" "build-tools;36.0.0"
+          "$SDKMANAGER" "platform-tools" "platforms;android-36" "build-tools;36.0.0" "ndk;27.2.12479018"
 
       - name: Verify and extract complete source archive
         shell: bash
@@ -71,6 +71,27 @@ jobs:
           echo "Gradle wrapper: $project_root/gradlew"
           echo "Android compileSdk declared in app/build.gradle.kts:"
           grep -n 'compileSdk' "$project_root/app/build.gradle.kts" || true
+
+      - name: Rebuild Zip4j AES patch
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$PROJECT_ROOT"
+          bash tools/zip4j-aes-patch/rebuild.sh
+
+      - name: Rebuild native 7-Zip ARM64 library
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$PROJECT_ROOT"
+          bash tools/7zip-native/build-arm64.sh
+
+      - name: Static Kotlin check
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$PROJECT_ROOT"
+          python3 scripts/check_kotlin_sources.py
 
       - name: Prepare release signing key
         shell: bash
