@@ -92,9 +92,9 @@ jobs:
           set -euo pipefail
           cd "$PROJECT_ROOT"
           chmod +x ./gradlew
-          RELEASE_STORE_PASSWORD="${{ secrets.RELEASE_STORE_PASSWORD }}" \
-          RELEASE_KEY_ALIAS="${{ secrets.RELEASE_KEY_ALIAS }}" \
-          RELEASE_KEY_PASSWORD="${{ secrets.RELEASE_KEY_PASSWORD }}" \
+          export RELEASE_STORE_PASSWORD="${{ secrets.RELEASE_STORE_PASSWORD }}"
+          export RELEASE_KEY_ALIAS="隐匿文件管家"
+          export RELEASE_KEY_PASSWORD="${{ secrets.RELEASE_KEY_PASSWORD }}"
           ./gradlew --no-daemon :app:assembleRelease
 
       - name: Upload release APK
