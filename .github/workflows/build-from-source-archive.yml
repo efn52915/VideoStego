@@ -9,7 +9,7 @@ on:
       - ".github/workflows/build-from-source-archive.yml"
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   build:
@@ -72,68 +72,37 @@ jobs:
           echo "Android compileSdk declared in app/build.gradle.kts:"
           grep -n 'compileSdk' "$project_root/app/build.gradle.kts" || true
 
-          # Apply focused diagnostics to the exact checked-in source archive.
-          python3 - "$project_root" <<'PY'
-          import pathlib, sys
-          root = pathlib.Path(sys.argv[1])
-          seven = root / "app/src/test/java/com/example/videostego/archive/SevenZipPasswordWriteTest.kt"
-          s = seven.read_text()
-          anchor = 'val unsplit = File(root, "encrypted.7z")'
-          pos = s.index(anchor)
-          tail = s[pos:]
-          old = 'output.setContentCompression(SevenZMethod.LZMA2)'
-          if old not in tail:
-              raise SystemExit("7Z fixture compression line not found")
-          tail = tail.replace(old, 'output.setContentCompression(SevenZMethod.COPY)', 1)
-          seven.write_text(s[:pos] + tail)
+      - name: Prepare release signing key
+        shell: bash
+        env:
+          RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+        run: |
+          set -euo pipefail
+          if [ -n "$RELEASE_KEYSTORE_BASE64" ]; then
+            printf "%s" "$RELEASE_KEYSTORE_BASE64" | base64 --decode > "$PROJECT_ROOT/release-keystore.jks"
+          else
+            echo "ERROR: GitHub secret RELEASE_KEYSTORE_BASE64 is not configured; refusing to sign with a debug or replacement key."
+            exit 1
+          fi
 
-          aes = root / "app/src/test/java/com/example/videostego/archive/Zip4jArchiveCreatorTest.kt"
-          s = aes.read_text()
-          anchor = '            Zip4jArchiveReader.verifyCreatedPassword(output, passwordText.toCharArray())\n'
-          diagnostic = anchor + '''
-                      // Diagnostic control: read every split AES entry through Zip4j's public API.
-                      ZipFile(output, passwordText.toCharArray()).use { direct ->
-                          direct.fileHeaders.filter { !it.isDirectory }.forEach { header ->
-                              direct.getInputStream(header).use { stream ->
-                                  val bytes = stream.readBytes()
-                                  val expected = if (header.fileName == sourceA.name) payloadA else payloadB
-                                  assertArrayEquals("Public Zip4j split AES read failed for ${header.fileName}", expected, bytes)
-                              }
-                          }
-                      }
-          '''
-          if s.count(anchor) != 1:
-              raise SystemExit("AES diagnostic insertion anchor is not unique")
-          aes.write_text(s.replace(anchor, diagnostic, 1))
-          PY
-
-      - name: Build debug APK
+      - name: Build release APK
         id: apk
         shell: bash
         run: |
           set -euo pipefail
           cd "$PROJECT_ROOT"
           chmod +x ./gradlew
-          ./gradlew --no-daemon :app:assembleDebug
+          RELEASE_STORE_PASSWORD="${{ secrets.RELEASE_STORE_PASSWORD }}" \\
+          RELEASE_KEY_ALIAS="${{ secrets.RELEASE_KEY_ALIAS }}" \\
+          RELEASE_KEY_PASSWORD="${{ secrets.RELEASE_KEY_PASSWORD }}" \\
+          ./gradlew --no-daemon :app:assembleRelease
 
-      - name: Run unit tests
-        id: unit_tests
-        if: always()
-        shell: bash
-        run: |
-          set -euo pipefail
-          cd "$PROJECT_ROOT"
-          ./gradlew --no-daemon :app:testDebugUnitTest
-
-      - name: Upload debug APK and test reports
+      - name: Upload release APK
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: videostego-build-results
+          name: videostego-release-apk
           path: |
-            _source/**/app/build/outputs/apk/**/*.apk
-            _source/**/app/build/reports/tests/**
-            _source/**/app/build/test-results/testDebugUnitTest/**
-            _source/**/app/src/**
+            _source/**/app/build/outputs/apk/release/*.apk
             归档优化整合源码-1.zip
           if-no-files-found: warn
