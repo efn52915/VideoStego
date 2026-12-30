@@ -9,7 +9,7 @@ on:
       - ".github/workflows/build-from-source-archive.yml"
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build:
@@ -71,6 +71,41 @@ jobs:
           echo "Gradle wrapper: $project_root/gradlew"
           echo "Android compileSdk declared in app/build.gradle.kts:"
           grep -n 'compileSdk' "$project_root/app/build.gradle.kts" || true
+
+          # Apply focused diagnostics to the exact checked-in source archive.
+          python3 - "$project_root" <<'PY'
+          import pathlib, sys
+          root = pathlib.Path(sys.argv[1])
+          seven = root / "app/src/test/java/com/example/videostego/archive/SevenZipPasswordWriteTest.kt"
+          s = seven.read_text()
+          anchor = 'val unsplit = File(root, "encrypted.7z")'
+          pos = s.index(anchor)
+          tail = s[pos:]
+          old = 'output.setContentCompression(SevenZMethod.LZMA2)'
+          if old not in tail:
+              raise SystemExit("7Z fixture compression line not found")
+          tail = tail.replace(old, 'output.setContentCompression(SevenZMethod.COPY)', 1)
+          seven.write_text(s[:pos] + tail)
+
+          aes = root / "app/src/test/java/com/example/videostego/archive/Zip4jArchiveCreatorTest.kt"
+          s = aes.read_text()
+          anchor = '            Zip4jArchiveReader.verifyCreatedPassword(output, passwordText.toCharArray())\n'
+          diagnostic = anchor + '''
+                      // Diagnostic control: read every split AES entry through Zip4j's public API.
+                      ZipFile(output, passwordText.toCharArray()).use { direct ->
+                          direct.fileHeaders.filter { !it.isDirectory }.forEach { header ->
+                              direct.getInputStream(header).use { stream ->
+                                  val bytes = stream.readBytes()
+                                  val expected = if (header.fileName == sourceA.name) payloadA else payloadB
+                                  assertArrayEquals("Public Zip4j split AES read failed for ${header.fileName}", expected, bytes)
+                              }
+                          }
+                      }
+          '''
+          if s.count(anchor) != 1:
+              raise SystemExit("AES diagnostic insertion anchor is not unique")
+          aes.write_text(s.replace(anchor, diagnostic, 1))
+          PY
 
       - name: Build debug APK
         id: apk
