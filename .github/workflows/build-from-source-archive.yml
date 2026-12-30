@@ -64,7 +64,13 @@ jobs:
             find _source -maxdepth 3 -type f | head -100
             exit 1
           fi
-          echo "PROJECT_ROOT=$(dirname "$wrapper")" >> "$GITHUB_ENV"
+          project_root="$(dirname "$wrapper")"
+          echo "PROJECT_ROOT=$project_root" >> "$GITHUB_ENV"
+          printf 'sdk.dir=%s\n' "$ANDROID_HOME" > "$project_root/local.properties"
+          echo "Project root: $project_root"
+          echo "Gradle wrapper: $project_root/gradlew"
+          echo "Android compileSdk declared in app/build.gradle.kts:"
+          grep -n 'compileSdk' "$project_root/app/build.gradle.kts" || true
 
       - name: Build and run unit tests
         shell: bash
