@@ -72,13 +72,23 @@ jobs:
           echo "Android compileSdk declared in app/build.gradle.kts:"
           grep -n 'compileSdk' "$project_root/app/build.gradle.kts" || true
 
-      - name: Build and run unit tests
+      - name: Build debug APK
+        id: apk
         shell: bash
         run: |
           set -euo pipefail
           cd "$PROJECT_ROOT"
           chmod +x ./gradlew
-          ./gradlew --no-daemon :app:testDebugUnitTest :app:assembleDebug
+          ./gradlew --no-daemon :app:assembleDebug
+
+      - name: Run unit tests
+        id: unit_tests
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$PROJECT_ROOT"
+          ./gradlew --no-daemon :app:testDebugUnitTest
 
       - name: Upload debug APK and test reports
         if: always()
