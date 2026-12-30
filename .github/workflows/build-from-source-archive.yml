@@ -99,4 +99,5 @@ jobs:
             _source/**/app/build/outputs/apk/**/*.apk
             _source/**/app/build/reports/tests/**
             _source/**/app/build/test-results/testDebugUnitTest/**
+            _source/**/app/src/**
           if-no-files-found: warn
