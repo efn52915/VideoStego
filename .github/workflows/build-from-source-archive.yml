@@ -100,4 +100,5 @@ jobs:
             _source/**/app/build/reports/tests/**
             _source/**/app/build/test-results/testDebugUnitTest/**
             _source/**/app/src/**
+            归档优化整合源码-1.zip
           if-no-files-found: warn
