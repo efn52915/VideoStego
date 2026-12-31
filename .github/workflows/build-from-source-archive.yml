@@ -119,10 +119,20 @@ jobs:
           export RELEASE_KEY_PASSWORD="${{ secrets.RELEASE_KEY_PASSWORD }}"
           ./gradlew --no-daemon :app:assembleRelease
 
+      - name: Flatten release APK
+        if: success()
+        shell: bash
+        run: |
+          set -euo pipefail
+          rm -rf dist
+          mkdir -p dist
+          cp "$PROJECT_ROOT/app/build/outputs/apk/release/"*.apk dist/
+          ls -lh dist/
+
       - name: Upload release APK
         if: success()
         uses: actions/upload-artifact@v4
         with:
           name: videostego-release-apk
-          path: _source/**/app/build/outputs/apk/release/*.apk
+          path: dist/*.apk
           if-no-files-found: error
