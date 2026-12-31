@@ -30,11 +30,17 @@ jobs:
           set -euo pipefail
           SDK_ROOT="$RUNNER_TEMP/android-sdk"
           mkdir -p "$SDK_ROOT/cmdline-tools" "$RUNNER_TEMP/android-tools"
+
           curl --fail --location --retry 3 --retry-delay 2 \
             "https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip" \
             --output "$RUNNER_TEMP/android-tools/cmdline-tools.zip"
-          unzip -q "$RUNNER_TEMP/android-tools/cmdline-tools.zip" -d "$RUNNER_TEMP/android-tools"
-          mv "$RUNNER_TEMP/android-tools/cmdline-tools" "$SDK_ROOT/cmdline-tools/latest"
+
+          unzip -q "$RUNNER_TEMP/android-tools/cmdline-tools.zip" \
+            -d "$RUNNER_TEMP/android-tools"
+
+          mv "$RUNNER_TEMP/android-tools/cmdline-tools" \
+            "$SDK_ROOT/cmdline-tools/latest"
+
           echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
           echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
           echo "$SDK_ROOT/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
@@ -44,29 +50,48 @@ jobs:
         run: |
           set -euo pipefail
           SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+
           set +o pipefail
           yes | "$SDKMANAGER" --licenses >/dev/null
           set -o pipefail
-          "$SDKMANAGER" "platform-tools" "platforms;android-36" "build-tools;36.0.0" "ndk;27.2.12479018"
+
+          "$SDKMANAGER" \
+            "platform-tools" \
+            "platforms;android-36" \
+            "build-tools;36.0.0" \
+            "ndk;27.2.12479018"
 
       - name: Verify and extract complete source archive
         shell: bash
         run: |
           set -euo pipefail
+
           archive="归档优化整合源码-1.zip"
           test -f "$archive"
+
+          echo "Checking ZIP integrity..."
           unzip -t "$archive"
+
+          echo "Removing previous extracted source..."
+          rm -rf _source
           mkdir -p _source
-          unzip -q "$archive" -d _source
+
+          echo "Extracting latest complete source..."
+          unzip -oq "$archive" -d _source
+
           wrapper="$(find _source -type f -name gradlew -print -quit)"
+
           if [ -z "$wrapper" ]; then
             echo "ERROR: gradlew was not found inside the uploaded source ZIP."
             find _source -maxdepth 3 -type f | head -100
             exit 1
           fi
+
           project_root="$(dirname "$wrapper")"
+
           echo "PROJECT_ROOT=$project_root" >> "$GITHUB_ENV"
           printf 'sdk.dir=%s\n' "$ANDROID_HOME" > "$project_root/local.properties"
+
           echo "Project root: $project_root"
           echo "Gradle wrapper: $project_root/gradlew"
           echo "Android compileSdk declared in app/build.gradle.kts:"
@@ -100,8 +125,10 @@ jobs:
           RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
         run: |
           set -euo pipefail
+
           if [ -n "$RELEASE_KEYSTORE_BASE64" ]; then
-            printf "%s" "$RELEASE_KEYSTORE_BASE64" | base64 --decode > "$PROJECT_ROOT/release-keystore.jks"
+            printf "%s" "$RELEASE_KEYSTORE_BASE64" \
+              | base64 --decode > "$PROJECT_ROOT/release-keystore.jks"
           else
             echo "ERROR: GitHub secret RELEASE_KEYSTORE_BASE64 is not configured; refusing to sign with a debug or replacement key."
             exit 1
@@ -113,10 +140,13 @@ jobs:
         run: |
           set -euo pipefail
           cd "$PROJECT_ROOT"
+
           chmod +x ./gradlew
+
           export RELEASE_STORE_PASSWORD="${{ secrets.RELEASE_STORE_PASSWORD }}"
           export RELEASE_KEY_ALIAS="隐匿文件管家"
           export RELEASE_KEY_PASSWORD="${{ secrets.RELEASE_KEY_PASSWORD }}"
+
           ./gradlew --no-daemon :app:assembleRelease
 
       - name: Flatten release APK
@@ -126,6 +156,7 @@ jobs:
           set -euo pipefail
           rm -rf dist
           mkdir -p dist
+
           cp "$PROJECT_ROOT/app/build/outputs/apk/release/"*.apk dist/
           ls -lh dist/
 
