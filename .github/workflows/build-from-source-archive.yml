@@ -86,12 +86,13 @@ jobs:
           cd "$PROJECT_ROOT"
           bash tools/7zip-native/build-arm64.sh
 
-      - name: Static Kotlin check
+      - name: Static Kotlin and archive guard checks
         shell: bash
         run: |
           set -euo pipefail
           cd "$PROJECT_ROOT"
           python3 scripts/check_kotlin_sources.py
+          python3 scripts/check_archive_guards.py
 
       - name: Prepare release signing key
         shell: bash
