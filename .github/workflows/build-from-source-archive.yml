@@ -3,7 +3,7 @@ name: Android build from uploaded source ZIP
 on:
   workflow_dispatch:
   push:
-    branches: [main]
+    branches: [main, ai-sr-fix]
     paths:
       - "归档优化整合源码-1.zip"
       - ".github/workflows/build-from-source-archive.yml"
@@ -45,7 +45,7 @@ jobs:
           echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
           echo "$SDK_ROOT/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
 
-      - name: Install Android SDK and NDK packages
+      - name: Install Android SDK, NDK and CMake packages
         shell: bash
         run: |
           set -euo pipefail
@@ -59,7 +59,8 @@ jobs:
             "platform-tools" \
             "platforms;android-36" \
             "build-tools;36.0.0" \
-            "ndk;27.2.12479018"
+            "ndk;27.2.12479018" \
+            "cmake;3.22.1"
 
       - name: Verify and extract complete source archive
         shell: bash
@@ -111,13 +112,28 @@ jobs:
           cd "$PROJECT_ROOT"
           bash tools/7zip-native/build-arm64.sh
 
-      - name: Static Kotlin and archive guard checks
+      - name: Fetch NCNN Android Vulkan toolchain
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$PROJECT_ROOT"
+          test -f scripts/fetch_ncnn_android_vulkan.py
+          python3 scripts/fetch_ncnn_android_vulkan.py
+
+          echo "Checking fetched NCNN CMake package..."
+          find third_party -maxdepth 5 \
+            \( -name ncnnConfig.cmake -o -name libncnn.a \) -print
+          test -n "$(find third_party -name ncnnConfig.cmake -print -quit)"
+          test -n "$(find third_party -name libncnn.a -print -quit)"
+
+      - name: Static Kotlin, archive and AI-SR guard checks
         shell: bash
         run: |
           set -euo pipefail
           cd "$PROJECT_ROOT"
           python3 scripts/check_kotlin_sources.py
           python3 scripts/check_archive_guards.py
+          python3 scripts/check_ai_super_resolution.py
 
       - name: Prepare release signing key
         shell: bash
@@ -134,7 +150,7 @@ jobs:
             exit 1
           fi
 
-      - name: Build release APK
+      - name: Build release APK with rebuilt AI-SR native library
         id: apk
         shell: bash
         run: |
@@ -147,7 +163,17 @@ jobs:
           export RELEASE_KEY_ALIAS="隐匿文件管家"
           export RELEASE_KEY_PASSWORD="${{ secrets.RELEASE_KEY_PASSWORD }}"
 
-          ./gradlew --no-daemon :app:assembleRelease
+          ./gradlew --no-daemon -Pvideostego.buildAiSrNative=true :app:assembleRelease
+
+      - name: Verify packaged AI-SR native library
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$PROJECT_ROOT"
+          apk="$(find app/build/outputs/apk/release -maxdepth 1 -type f -name '*.apk' -print -quit)"
+          test -n "$apk"
+          unzip -l "$apk" | grep -E 'lib/arm64-v8a/libvideostego_aisr\.so'
+          echo "Release APK includes the ARM64 AI-SR native library."
 
       - name: Flatten release APK
         if: success()
