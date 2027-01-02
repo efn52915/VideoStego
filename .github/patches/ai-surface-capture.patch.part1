@@ -1,0 +1,103 @@
+--- a/app/src/main/java/com/example/videostego/ProfessionalVideoEngine.kt
++++ b/app/src/main/java/com/example/videostego/ProfessionalVideoEngine.kt
+@@ -126,2 +126,2 @@
+-    // 当前绑定的输出面：null=原画 SurfaceView，非空=AI 捕获 TextureView。
+-    // bindVideoSurface 据此幂等，避免重复 clear/set 造成 Surface 争用与黑帧。
++    // 当前绑定的输出面。AI 路径使用由 Activity 管理生命周期的 Surface，
++    // 不调用 setVideoTextureView（该 API 会独占替换 TextureView.SurfaceTextureListener）。
+@@ -128,0 +129 @@
++    private var boundAiSurface: android.view.Surface? = null
+@@ -1055,12 +1056,8 @@
+-    fun bindVideoSurface(textureView: android.view.TextureView?) {
+-        if (released) return
+-        // 幂等：重复绑定同一输出面直接返回，避免 AI 开关/回退路径
+-        // 反复 clear/set 同一 Surface 造成黑帧与解码器重配。
+-        if (boundTextureView === textureView) return
+-        val bound = runCatching {
+-            if (textureView != null) {
+-                player.clearVideoSurfaceView(surfaceView)
+-                player.setVideoTextureView(textureView)
+-            } else {
+-                // 只清自己绑过的 TextureView，不误清其他路径的输出面。
+-                boundTextureView?.let { player.clearVideoTextureView(it) }
++    fun bindVideoSurface(textureView: android.view.TextureView?): Boolean {
++        if (released) return false
++        if (textureView == null) {
++            if (boundTextureView == null && boundAiSurface == null) return true
++            val previousSurface = boundAiSurface
++            val restored = runCatching {
++                // Replacing the external AI Surface with the original holder also
++                // detaches it from the decoder before its Surface is released.
+@@ -1068,0 +1066,31 @@
++            if (restored.isSuccess) {
++                boundTextureView = null
++                boundAiSurface = null
++                firstFrameRendered = false
++                runCatching { previousSurface?.release() }
++                listener.onStateChanged("原画 SurfaceView 已重新绑定")
++                return true
++            }
++            listener.onStateChanged("原画 SurfaceView 重新绑定失败：${restored.exceptionOrNull()?.message ?: "未知错误"}")
++            return false
++        }
++
++        // TextureView 必须先完成 SurfaceTexture 创建。调用方在
++        // onSurfaceTextureAvailable 中再次进入此方法，不提前绑定一个空输出。
++        val surfaceTexture = textureView.surfaceTexture
++        if (!textureView.isAvailable || surfaceTexture == null) {
++            listener.onStateChanged("AI 捕获 TextureView 尚未创建 SurfaceTexture，等待可用")
++            return false
++        }
++        if (boundTextureView === textureView && boundAiSurface?.isValid == true) return true
++
++        val nextSurface = runCatching { android.view.Surface(surfaceTexture) }.getOrElse { error ->
++            listener.onStateChanged("AI 捕获 Surface 创建失败：${error.message ?: "未知错误"}")
++            return false
++        }
++        val previousSurface = boundAiSurface
++        val bound = runCatching {
++            player.clearVideoSurfaceView(surfaceView)
++            // setVideoSurface deliberately leaves SurfaceTextureListener ownership
++            // with the Activity, which must observe availability/destruction.
++            player.setVideoSurface(nextSurface)
+@@ -1072,9 +1100,5 @@
+-        } else if (textureView != null) {
+-            // AI 捕获面绑定失败绝不能拖垮原视频播放：立刻绑回原画
+-            // SurfaceView，AI 侧由调用方的回退逻辑关闭。
+-            boundTextureView = null
+-            runCatching {
+-                player.clearVideoTextureView(textureView)
+-                player.setVideoSurfaceView(surfaceView)
+-            }
+-            listener.onStateChanged("AI 捕获面绑定失败，已恢复原画播放")
++            boundAiSurface = nextSurface
++            firstFrameRendered = false
++            if (previousSurface !== nextSurface) runCatching { previousSurface?.release() }
++            listener.onStateChanged("AI 捕获 Surface 已绑定，等待 Media3 首帧")
++            return true
+@@ -1081,0 +1106,12 @@
++
++        runCatching { nextSurface.release() }
++        boundTextureView = null
++        boundAiSurface = null
++        // A failed AI surface switch must not leave ordinary playback detached.
++        val restored = runCatching { player.setVideoSurfaceView(surfaceView) }
++        runCatching { previousSurface?.release() }
++        listener.onStateChanged(
++            if (restored.isSuccess) "AI 捕获面绑定失败，已恢复原画播放：${bound.exceptionOrNull()?.message ?: "未知错误"}"
++            else "AI 捕获面绑定及原画恢复均失败：${restored.exceptionOrNull()?.message ?: "未知错误"}"
++        )
++        return false
+@@ -1084,2 +1120,3 @@
+-    /** 当前是否绑在 AI 捕获面上（诊断/状态核对用）。 */
+-    fun isBoundToTextureView(): Boolean = !released && boundTextureView != null
++    /** 当前是否已将有效 AI Surface 交给 Media3。 */
++    fun isBoundToTextureView(): Boolean =
++        !released && boundTextureView != null && boundAiSurface?.isValid == true
+@@ -1102,2 +1139,4 @@
+-        player.clearVideoSurfaceView(surfaceView)
+-        boundTextureView?.let { runCatching { player.clearVideoTextureView(it) } }
++        // setVideoSurface uses a caller-owned Surface; detach it before release.
++        runCatching { boundAiSurface?.let { player.clearVideoSurface(it) } }
++        runCatching { boundAiSurface?.release() }
++        boundAiSurface = null
