@@ -1,0 +1,7 @@
+--- a/scripts/check_ai_super_resolution.py
++++ b/scripts/check_ai_super_resolution.py
+@@ -78,2 +78,2 @@
+-        and "Media3 已向 AI Surface 渲染首帧" in viewer
+-        and "surfaceBound && aiCaptureFirstFrameRendered" in viewer
++        and "onFirstFrameRendered()" in viewer
++        and "if (engine != null && surfaceBound && aiCaptureFirstFrameRendered" in viewer
