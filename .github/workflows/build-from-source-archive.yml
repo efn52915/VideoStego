@@ -161,6 +161,10 @@ jobs:
 
           chmod +x ./gradlew
 
+          # The native CMake target produces this library. Remove the bundled
+          # fallback copy so AGP does not merge two files with the same APK path.
+          rm -f app/src/main/jniLibs/arm64-v8a/libvideostego_aisr.so
+
           export RELEASE_STORE_PASSWORD="${{ secrets.RELEASE_STORE_PASSWORD }}"
           export RELEASE_KEY_ALIAS="隐匿文件管家"
           export RELEASE_KEY_PASSWORD="${{ secrets.RELEASE_KEY_PASSWORD }}"
