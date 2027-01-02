@@ -1,0 +1,89 @@
+e?.let { player.clearVideoSurface(it) } }
++        runCatching { boundAiSurface?.release() }
++        boundAiSurface = null
+@@ -1104,0 +1144 @@
++        runCatching { player.clearVideoSurfaceView(surfaceView) }
+--- a/app/src/main/java/com/example/videostego/MediaViewerActivity.kt
++++ b/app/src/main/java/com/example/videostego/MediaViewerActivity.kt
+@@ -2011,0 +2012,5 @@
++        var aiCaptureSurfaceWaitStartedAtMs = 0L
++        var aiCaptureSurfaceBoundAtMs = 0L
++        var aiCaptureFirstFrameRendered = false
++        var aiCaptureFirstFrameRenderedAtMs = 0L
++        var aiCaptureLastReadFailureAtMs = 0L
+@@ -2026 +2031,2 @@
+-                videoEngine?.bindVideoSurface(null)
++                val restored = videoEngine?.bindVideoSurface(null) ?: true
++                if (!restored) PlayerDiagnosticLog.log("表面", "警告：原画 SurfaceView 绑定请求未确认")
+@@ -2027,0 +2034,4 @@
++            aiCaptureFirstFrameRendered = false
++            aiCaptureFirstFrameRenderedAtMs = 0L
++            aiCaptureSurfaceWaitStartedAtMs = 0L
++            aiCaptureSurfaceBoundAtMs = 0L
+@@ -2063 +2073,6 @@
+-            PlayerDiagnosticLog.log("表面", "切换 AI 捕获 TextureView active=${playbackState.aiCaptureActive}")
++            PlayerDiagnosticLog.log(
++                "表面",
++                "请求切换 AI 捕获 TextureView available=${aiCaptureTexture.isAvailable} " +
++                    "size=${aiCaptureTexture.width}x${aiCaptureTexture.height} " +
++                    "attached=${aiCaptureTexture.isAttachedToWindow}"
++            )
+@@ -2066,0 +2082,4 @@
++                aiCaptureSurfaceWaitStartedAtMs = aiCaptureStartedAtMs
++                aiCaptureSurfaceBoundAtMs = 0L
++                aiCaptureFirstFrameRendered = false
++                aiCaptureFirstFrameRenderedAtMs = 0L
+@@ -2068,6 +2087,22 @@
+-                if (videoWidth > 0 && videoHeight > 0) {
+-                    // Cap the capture buffer: a full 4K buffer on a phone-width
+-                    // TextureView renders as a small inset and makes frame
+-                    // capture scale 4K on the main thread.
+-                    val (bufferWidth, bufferHeight) = aiCaptureBufferSize(videoWidth, videoHeight)
+-                    aiCaptureTexture.surfaceTexture?.setDefaultBufferSize(bufferWidth, bufferHeight)
++
++                fun bindAvailableCaptureSurface(reason: String) {
++                    val texture = aiCaptureTexture.surfaceTexture
++                    if (!aiCaptureTexture.isAvailable || texture == null) {
++                        PlayerDiagnosticLog.log("表面", "$reason：TextureView SurfaceTexture 尚未可用")
++                        return
++                    }
++                    if (videoWidth > 0 && videoHeight > 0) {
++                        val (bufferWidth, bufferHeight) = aiCaptureBufferSize(videoWidth, videoHeight)
++                        runCatching { texture.setDefaultBufferSize(bufferWidth, bufferHeight) }
++                    }
++                    val bound = videoEngine?.bindVideoSurface(aiCaptureTexture) == true
++                    if (bound && videoEngine?.isBoundToTextureView() == true) {
++                        aiCaptureSurfaceBoundAtMs = android.os.SystemClock.elapsedRealtime()
++                        PlayerDiagnosticLog.log(
++                            "表面",
++                            "$reason：AI Surface 已绑定 valid=${runCatching { videoEngine?.isBoundToTextureView() }.getOrDefault(false)} " +
++                                "view=${aiCaptureTexture.width}x${aiCaptureTexture.height}"
++                        )
++                    } else {
++                        PlayerDiagnosticLog.log("表面", "$reason：AI Surface 尚未绑定成功")
++                    }
+@@ -2075,4 +2110,6 @@
+-                videoEngine?.bindVideoSurface(aiCaptureTexture)
+-                // Poll for frames instead of relying solely on
+-                // onSurfaceTextureUpdated, which does not fire on some
+-                // device pipelines (model loaded but zero frames offered).
++
++                // The Activity owns SurfaceTextureListener. Media3 receives an
++                // explicit Surface, so it cannot replace this listener or hide
++                // the availability/destruction callbacks from the capture path.
++                bindAvailableCaptureSurface("启用 AI")
++
+@@ -2081,0 +2119 @@
++                        val now = android.os.SystemClock.elapsedRealtime()
+@@ -2083 +2121,14 @@
+-                        if (engine != null && aiCaptureTexture.isAvailable &&
++                        val texture = aiCaptureTexture.surfaceTexture
++                        val textureReady = aiCaptureTexture.isAvailable && texture != null
++                        var surfaceBound = videoEngine?.isBoundToTextureView() == true
++
++                        if (textureReady && !surfaceBound) {
++                            bindAvailableCaptureSurface("轮询补绑")
++                            surfaceBound = videoEngine?.isBoundToTextureView() == true
++                        }
++
++                        if (surfaceBound 
