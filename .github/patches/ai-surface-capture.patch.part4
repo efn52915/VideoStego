@@ -1,0 +1,93 @@
+Height)
++                    runCatching { surfaceTexture.setDefaultBufferSize(bufferWidth, bufferHeight) }
++                }
++                PlayerDiagnosticLog.log(
++                    "表面",
++                    "AI TextureView SurfaceTexture 可用 ${width}x${height} " +
++                        "视频=${videoWidth}x${videoHeight} AI启用=${playbackState.aiCaptureActive}"
++                )
++                if (playbackState.aiCaptureActive && sessionAlive()) {
++                    val bound = videoEngine?.bindVideoSurface(aiCaptureTexture) == true
++                    if (bound && videoEngine?.isBoundToTextureView() == true) {
++                        aiCaptureSurfaceBoundAtMs = android.os.SystemClock.elapsedRealtime()
++                        aiCaptureFirstFrameRendered = false
++                        aiCaptureFirstFrameRenderedAtMs = 0L
++                        PlayerDiagnosticLog.log("表面", "SurfaceTexture 回调后 AI Surface 绑定成功")
++                    } else {
++                        PlayerDiagnosticLog.log("表面", "SurfaceTexture 已可用，但 AI Surface 绑定失败")
++                    }
+@@ -2158,0 +2274,5 @@
++                PlayerDiagnosticLog.log(
++                    "表面",
++                    "AI TextureView SurfaceTexture 销毁 AI启用=${playbackState.aiCaptureActive} " +
++                        "bound=${videoEngine?.isBoundToTextureView() == true}"
++                )
+@@ -2332,0 +2453,8 @@
++                if (playbackState.aiCaptureActive && videoEngine?.isBoundToTextureView() == true) {
++                    aiCaptureFirstFrameRendered = true
++                    aiCaptureFirstFrameRenderedAtMs = android.os.SystemClock.elapsedRealtime()
++                    PlayerDiagnosticLog.log(
++                        "AI捕获",
++                        "Media3 已向 AI Surface 渲染首帧，位置=${activeVideoPositionMs}ms"
++                    )
++                }
+--- a/scripts/check_ai_super_resolution.py
++++ b/scripts/check_ai_super_resolution.py
+@@ -64,0 +65,21 @@
++    "AI Surface lifecycle stays owned by Activity (no Media3 listener replacement)": (
++        "player.setVideoSurface(nextSurface)" in video_engine
++        and "boundAiSurface" in video_engine
++        and "player.setVideoTextureView(textureView)" not in video_engine
++        and "aiCaptureTexture.surfaceTextureListener" in viewer
++    ),
++    "AI capture waits for a real TextureView SurfaceTexture": (
++        "onSurfaceTextureAvailable" in viewer
++        and "SurfaceTexture 回调后 AI Surface 绑定成功" in viewer
++        and "TextureView 尚未创建 SurfaceTexture" in video_engine
++    ),
++    "AI capture is gated by Media3 first frame on the bound AI Surface": (
++        "aiCaptureFirstFrameRendered" in viewer
++        and "Media3 已向 AI Surface 渲染首帧" in viewer
++        and "surfaceBound && aiCaptureFirstFrameRendered" in viewer
++    ),
++    "AI surface failure reports binding/render/capture stages separately": (
++        "Surface 未创建或未绑定" in viewer
++        and "解码器没有输出首帧" in viewer
++        and "未能读取并提交推理帧" in viewer
++    ),
+--- /dev/null
++++ b/docs/AI超分Surface首帧捕获整改记录_20270102.md
+@@ -0,0 +1,33 @@
++# AI 超分 Surface 与首帧捕获整改记录（2027-01-02）
++
++## 问题证据
++
++用户真机日志显示：普通视频播放正常、AI 模型加载成功，但切换 AI 后一直没有可供推理的首帧，最终触发“AI 捕获不到视频帧”回退。
++
++源码审查发现播放器同时做了两件互相冲突的事：
++
++1. `MediaViewerActivity` 给 AI `TextureView` 安装自己的 `SurfaceTextureListener`，依赖它设置 buffer size、感知纹理创建/销毁。
++2. `ProfessionalVideoEngine.bindVideoSurface()` 又调用 Media3 `setVideoTextureView()`。
++
++Media3 的 `setVideoTextureView()` 会替换 `TextureView` 上已有的 `SurfaceTextureListener`，因此 Activity 安装的监听器会被覆盖。官方实现也会输出 `Replacing existing SurfaceTextureListener` 警告。旧实现没有确认 Media3 是否已真正向 AI 输出面渲染首帧，就开始轮询读取 TextureView；状态机的 AI_CAPTURE_ACTIVE 只代表请求已发出，不代表 Surface 已创建或解码器已绑定。
++
++## 整改
++
++- AI 路径改为 Activity 持有 `SurfaceTextureListener`，在 `onSurfaceTextureAvailable` 后创建有效 `Surface`，再通过 Media3 `setVideoSurface()` 绑定。
++- `ProfessionalVideoEngine` 明确持有 AI `Surface`，在切回原画 SurfaceView 或释放播放器前先解除绑定并释放 Surface。
++- TextureView 尚未可用时不再提前绑定空输出；启用阶段轮询只负责补绑，不把“已请求 AI”当作“Surface 已激活”。
++- AI 捕获必须同时满足：TextureView 可用、AI Surface 有效且已绑定、Media3 已向该 AI Surface 渲染首帧、播放器正在播放。
++- Surface 创建/绑定超时、已绑定但解码器没有首帧、首帧到达但读取/提交推理失败、推理长时间无响应分别记录不同诊断原因。
++- Surface 销毁时立即走原画回退；普通视频解码与原画 SurfaceView 路径保持原有实现。
++
++## 静态验证
++
++- `scripts/check_ai_super_resolution.py`：37/37 通过。
++- `scripts/check_kotlin_sources.py`：311 个 Kotlin 文件，0 问题。
++- `scripts/check_player_upgrade.py`：20/20 通过。
++- `scripts/check_player_media_scan.py`：通过。
++- `scripts/check_archive_guards.py`：0 问题。
++
++## 尚未验证
++
++静态检查不等于 Android 编译成功，也不等于设备实际输出首帧。必须在 GitHub Actions 完成 Release 构建，并在用户设备上验证 AI 首帧、连续推理、暂停/恢复、切换视频、关闭 AI 后原画恢复。不得将源码整改或 APK 构建成功描述为真机 AI 效果已经验收。
