@@ -43,7 +43,8 @@ jobs:
           cat .github/patches/ai-surface-capture.patch.part1 \
               .github/patches/ai-surface-capture.patch.part2 \
               .github/patches/ai-surface-capture.patch.part3 \
-              .github/patches/ai-surface-capture.patch.part4 > "$patch_file"
+              .github/patches/ai-surface-capture.patch.part4 \
+              .github/patches/ai-surface-capture.patch.part5 > "$patch_file"
           if grep -q 'player.setVideoSurface(nextSurface)' \
               _source/app/src/main/java/com/example/videostego/ProfessionalVideoEngine.kt; then
             echo "AI Surface fix is already present in the source archive."
