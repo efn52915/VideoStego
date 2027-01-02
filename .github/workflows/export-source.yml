@@ -1,0 +1,43 @@
+name: Export source archive for inspection
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ai-sr-fix]
+    paths:
+      - ".github/workflows/export-source.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  export:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout source archive
+        uses: actions/checkout@v4
+
+      - name: Verify and extract current source ZIP
+        shell: bash
+        run: |
+          set -euo pipefail
+          archive="归档优化整合源码-1.zip"
+          test -f "$archive"
+          unzip -t "$archive"
+          rm -rf _source
+          mkdir -p _source
+          unzip -oq "$archive" -d _source
+          test -n "$(find _source -type f -name '*.kt' -print -quit)"
+          test -n "$(find _source -type f -name '*.cpp' -print -quit)"
+          echo "Source files: $(find _source -type f | wc -l)"
+          echo "Kotlin files: $(find _source -type f -name '*.kt' | wc -l)"
+          echo "C++ files: $(find _source -type f -name '*.cpp' | wc -l)"
+
+      - name: Upload extracted source for review
+        uses: actions/upload-artifact@v4
+        with:
+          name: videostego-source-inspection
+          path: _source/
+          if-no-files-found: error
+          retention-days: 3
+          compression-level: 6
