@@ -1,0 +1,92 @@
+&& aiCaptureSurfaceBoundAtMs == 0L) {
++                            aiCaptureSurfaceBoundAtMs = now
++                        }
++
++                        if (engine != null && surfaceBound && aiCaptureFirstFrameRendered &&
+@@ -2086 +2136,0 @@
+-                            engine.notePlaybackFrame()
+@@ -2089 +2139,17 @@
+-                                    aiCaptureTexture.getBitmap(engine.captureBitmap(plan))
++                                    val target = engine.captureBitmap(plan)
++                                    val bitmap = aiCaptureTexture.getBitmap(target)
++                                    if (bitmap == null && now - aiCaptureLastReadFailureAtMs >= 1500L) {
++                                        aiCaptureLastReadFailureAtMs = now
++                                        PlayerDiagnosticLog.log(
++                                            "AI捕获",
++                                            "TextureView.getBitmap 返回空值 available=${aiCaptureTexture.isAvailable} " +
++                                                "view=${aiCaptureTexture.width}x${aiCaptureTexture.height} " +
++                                                "surfaceTexturePresent=${aiCaptureTexture.surfaceTexture != null}"
++                                        )
++                                    }
++                                    bitmap
++                                }.onFailure { error ->
++                                    if (now - aiCaptureLastReadFailureAtMs >= 1500L) {
++                                        aiCaptureLastReadFailureAtMs = now
++                                        PlayerDiagnosticLog.log("AI捕获", "读取 TextureView 失败：${error.message ?: error.javaClass.simpleName}")
++                                    }
+@@ -2092,0 +2159 @@
++
+@@ -2094,6 +2161,38 @@
+-                        if (status != null && status.modelLoaded &&
+-                            aiOverlay.hasFrame() == false &&
+-                            android.os.SystemClock.elapsedRealtime() - aiCaptureStartedAtMs > 6000L
+-                        ) {
+-                            handleAiFailure("AI 捕获不到视频帧，已恢复原画播放")
+-                            return
++                        if (status != null && status.modelLoaded && !aiOverlay.hasFrame()) {
++                            val waitMs = now - aiCaptureSurfaceWaitStartedAtMs
++                            val boundAt = aiCaptureSurfaceBoundAtMs
++                            when {
++                                !surfaceBound && waitMs > 6000L -> {
++                                    PlayerDiagnosticLog.log(
++                                        "AI捕获",
++                                        "超时：SurfaceTexture 未创建/绑定 available=${aiCaptureTexture.isAvailable} " +
++                                            "attached=${aiCaptureTexture.isAttachedToWindow} " +
++                                            "view=${aiCaptureTexture.width}x${aiCaptureTexture.height}"
++                                    )
++                                    handleAiFailure("AI 捕获 Surface 未创建或未绑定，已恢复原画播放")
++                                    return
++                                }
++                                surfaceBound && boundAt > 0L && !aiCaptureFirstFrameRendered && now - boundAt > 6000L -> {
++                                    PlayerDiagnosticLog.log("AI捕获", "超时：Surface 已绑定，但 Media3 未向 AI Surface 渲染首帧")
++                                    handleAiFailure("AI 捕获面已绑定，但解码器没有输出首帧，已恢复原画播放")
++                                    return
++                                }
++                                surfaceBound && aiCaptureFirstFrameRendered && aiCaptureFirstFrameRenderedAtMs > 0L &&
++                                    status.inFlightFrames == 0 && status.processedFrames == 0L &&
++                                    now - aiCaptureFirstFrameRenderedAtMs > 15000L -> {
++                                    PlayerDiagnosticLog.log(
++                                        "AI捕获",
++                                        "超时：Media3 首帧已到达，但没有任何帧进入推理 " +
++                                            "dropped=${status.droppedFrames} inFlight=${status.inFlightFrames}"
++                                    )
++                                    handleAiFailure("AI 已收到视频首帧，但未能读取并提交推理帧，已恢复原画播放")
++                                    return
++                                }
++                                surfaceBound && aiCaptureFirstFrameRendered && status.inFlightFrames > 0 &&
++                                    aiCaptureFirstFrameRenderedAtMs > 0L &&
++                                    now - aiCaptureFirstFrameRenderedAtMs > 60000L -> {
++                                    PlayerDiagnosticLog.log("AI捕获", "超时：AI 推理任务超过 60 秒未完成")
++                                    handleAiFailure("AI 推理长时间无响应，已恢复原画播放")
++                                    return
++                                }
++                            }
+@@ -2148 +2247,17 @@
+-                    surfaceTexture.setDefaultBufferSize(bufferWidth, bufferHeight)
++                    runCatching { surfaceTexture.setDefaultBufferSize(bufferWidth, bufferHeight) }
++                }
++                PlayerDiagnosticLog.log(
++                    "表面",
++                    "AI TextureView SurfaceTexture 可用 ${width}x${height} " +
++                        "视频=${videoWidth}x${videoHeight} AI启用=${playbackState.aiCaptureActive}"
++                )
++                if (playbackState.aiCaptureActive && sessionAlive()) {
++                    val bound = videoEngine?.bindVideoSurface(aiCaptureTexture) == true
++                    if (bound && videoEngine?.isBoundToTextureView() == true) {
++                        aiCaptureSurfaceBoundAtMs = android.os.SystemClock.elapsedRealtime()
++                        aiCaptureFirstFrameRendered = false
++                        aiCaptureFirstFrameRenderedAtMs = 0L
++                        PlayerDiagnosticLog.log("表面", "SurfaceTexture 回调后 AI Surface 绑定成功")
++                    } else {
++                        PlayerDiagnosticLog.log("表面", "SurfaceTexture 已可用，但 AI Surface 绑定失败")
++                    }
