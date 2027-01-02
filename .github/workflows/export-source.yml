@@ -1,4 +1,4 @@
-name: Export source archive for inspection
+name: Apply AI capture fix and export source
 
 on:
   workflow_dispatch:
@@ -6,16 +6,21 @@ on:
     branches: [ai-sr-fix]
     paths:
       - ".github/workflows/export-source.yml"
+      - ".github/patches/ai-surface-capture.patch.part*"
 
 permissions:
-  contents: read
+  contents: write
+  actions: write
 
 jobs:
   export:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout source archive
+      - name: Checkout current branch and source archive
         uses: actions/checkout@v4
+        with:
+          ref: ai-sr-fix
+          fetch-depth: 0
 
       - name: Verify and extract current source ZIP
         shell: bash
@@ -29,15 +34,76 @@ jobs:
           unzip -oq "$archive" -d _source
           test -n "$(find _source -type f -name '*.kt' -print -quit)"
           test -n "$(find _source -type f -name '*.cpp' -print -quit)"
-          echo "Source files: $(find _source -type f | wc -l)"
-          echo "Kotlin files: $(find _source -type f -name '*.kt' | wc -l)"
-          echo "C++ files: $(find _source -type f -name '*.cpp' | wc -l)"
 
-      - name: Upload extracted source for review
+      - name: Apply AI Surface and first-frame lifecycle fix
+        shell: bash
+        run: |
+          set -euo pipefail
+          patch_file="$RUNNER_TEMP/ai-surface-capture.patch"
+          cat .github/patches/ai-surface-capture.patch.part1 \
+              .github/patches/ai-surface-capture.patch.part2 \
+              .github/patches/ai-surface-capture.patch.part3 \
+              .github/patches/ai-surface-capture.patch.part4 > "$patch_file"
+          if grep -q 'player.setVideoSurface(nextSurface)' \
+              _source/app/src/main/java/com/example/videostego/ProfessionalVideoEngine.kt; then
+            echo "AI Surface fix is already present in the source archive."
+          else
+            cd _source
+            patch --batch --forward -p1 < "$patch_file"
+            cd ..
+          fi
+
+      - name: Run full static guards and refresh source checksums
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd _source
+          rm -rf scripts/__pycache__
+          python3 scripts/check_kotlin_sources.py --update-sums
+          python3 scripts/check_kotlin_sources.py
+          python3 scripts/check_ai_super_resolution.py
+          python3 scripts/check_player_upgrade.py
+          python3 scripts/check_player_media_scan.py
+          python3 scripts/check_archive_guards.py
+          sha256sum -c SOURCE_SHA256SUMS.txt
+
+      - name: Repack complete source archive
+        shell: bash
+        run: |
+          set -euo pipefail
+          rm -f "$GITHUB_WORKSPACE/归档优化整合源码-1.zip"
+          cd _source
+          zip -q -r "$GITHUB_WORKSPACE/归档优化整合源码-1.zip" . -x '*/__pycache__/*'
+          unzip -t "$GITHUB_WORKSPACE/归档优化整合源码-1.zip"
+          ls -lh "$GITHUB_WORKSPACE/归档优化整合源码-1.zip"
+
+      - name: Commit the complete updated source ZIP to ai-sr-fix
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add "归档优化整合源码-1.zip"
+          git commit -m "Fix AI capture Surface lifecycle and first-frame gating"
+          git push origin HEAD:ai-sr-fix
+
+      - name: Upload complete updated source ZIP
         uses: actions/upload-artifact@v4
         with:
-          name: videostego-source-inspection
-          path: _source/
+          name: videostego-ai-surface-fixed-source
+          path: 归档优化整合源码-1.zip
           if-no-files-found: error
-          retention-days: 3
-          compression-level: 6
+          retention-days: 7
+
+      - name: Dispatch signed Release build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl --fail-with-body --silent --show-error \
+            -X POST \
+            -H "Authorization: Bearer $GH_TOKEN" \
+            -H "Accept: application/vnd.github+json" \
+            https://api.github.com/repos/efn52915/VideoStego/actions/workflows/build-from-source-archive.yml/dispatches \
+            -d '{"ref":"ai-sr-fix"}'
