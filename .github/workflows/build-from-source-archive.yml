@@ -121,10 +121,12 @@ jobs:
           python3 scripts/fetch_ncnn_android_vulkan.py
 
           echo "Checking fetched NCNN CMake package..."
-          find third_party -maxdepth 5 \
+          NCNN_ROOT="app/src/main/cpp/third_party"
+          test -d "$NCNN_ROOT"
+          find "$NCNN_ROOT" -maxdepth 6 \
             \( -name ncnnConfig.cmake -o -name libncnn.a \) -print
-          test -n "$(find third_party -name ncnnConfig.cmake -print -quit)"
-          test -n "$(find third_party -name libncnn.a -print -quit)"
+          test -n "$(find "$NCNN_ROOT" -name ncnnConfig.cmake -print -quit)"
+          test -n "$(find "$NCNN_ROOT" -name libncnn.a -print -quit)"
 
       - name: Static Kotlin, archive and AI-SR guard checks
         shell: bash
